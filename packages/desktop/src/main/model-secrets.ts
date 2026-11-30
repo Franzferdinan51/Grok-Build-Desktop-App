@@ -87,7 +87,7 @@ function enqueueWrite(task: () => Promise<void>): Promise<void> {
 
 export function writeManagedModels(settings: Record<string, { baseUrl: string; modelId: string }>): Promise<void> {
   return enqueueWrite(async () => {
-    const path = join(homedir(), ".grok", "config.toml")
+    const path = join(homedir(), ".grok-local", "config.toml")
     let existing = ""
     try {
       existing = await readFile(path, "utf8")

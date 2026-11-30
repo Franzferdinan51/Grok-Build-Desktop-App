@@ -26,7 +26,7 @@ const MAX_PLAN_CHARS = 200_000
 
 export function grokHome(env: NodeJS.ProcessEnv = process.env): string {
   const override = env.GROK_HOME?.trim()
-  return override || join(homedir(), ".grok")
+  return override || join(homedir(), ".grok-local")
 }
 
 export function encodeSessionCwd(cwd: string): string {

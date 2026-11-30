@@ -1,0 +1,91 @@
+# Modernization program — Grok Build Desktop
+
+Started 2026-11-30 at Duckets' order ("do it all"), following the audit plan in
+`~/workspace/grok-build-desktop-modernization/PLAN.md` (Juno workspace).
+Branch: `modernization/react-acp`. Target CLI: **grok-local** (local-grok-cli),
+never upstream xAI `grok`.
+
+## Decisions (locked 2026-11-30)
+
+- Renderer migrates SolidJS → **React 19 + Astryx** (neutral theme, dark + light).
+- Telegram / MoA / Browser Agent stay first-class surfaces.
+- App name stays "Grok Build Desktop" for now.
+- macOS ships **unsigned** with a documented install path until signing
+  secrets (`MAC_CSC_LINK` / `MAC_CSC_KEY_PASSWORD`) are configured.
+- Offline-first: no xAI login, telemetry, or remote-fetch paths may be
+  (re)introduced. `model_selection` stays pinned by default.
+
+## Phase -1 — re-baseline (2026-11-30)
+
+### Single source of truth
+- Canonical checkout: `~/Projects/Grok-Build-Desktop-App` (fresh clone of
+  GitHub `main`, HEAD `39c900e`, v0.2.37).
+- Archived, not deleted: `~/Projects/Grok-Build-Desktop-App-work-archive-20261130`
+  (0.2.3) and `~/work/grok-build-desktop-archive-20261130` (0.2.37).
+
+### PR triage
+| PR | Disposition |
+|---|---|
+| #6 fix/acp-stability | merged (already) |
+| #5 feat/subagent-inspector-polish | merged (already) |
+| #3 feat/desktop-github-updater | merged (already) |
+| #4 release v0.2.38 | **closed** — release shipped off the branch 2026-08-18 (tag `v0.2.38` = `a01292f`); PR stayed unmerged over missing signing secrets; superseded by this program |
+| #2 fix/grok-plan-mode-compat (draft) | **closed** — superseded by #6; unique commit `402e670` (plan-mode contract test) |
+| #1 codex/release-v0.2.38 | **closed** — duplicate of #4; unique commit `812d491` |
+
+### Branch triage
+Deleted (remote): `Omarchy` (0 unique commits), `codex/release-v0.2.38`,
+`fix/grok-plan-mode-compat`, `fix/acp-stability`, `feat/subagent-inspector-polish`,
+`feat/desktop-github-updater` (all merged via PRs #3/#5/#6).
+Kept: `release/v0.2.38` (source of the CI packaging fixes `a01292f`, `d2727d4`,
+to be cherry-picked), `feature/port-minimax-zero-duckhive` (unmerged feature work).
+
+### CI diagnosis (Smoke run 32196022690, main, 2026-08-18)
+Install, typecheck, unit tests, smoke tests, and the Vite build **passed on
+both macOS and Windows**. The only failing steps were the electron-builder
+packaging steps ("Package macOS/Windows updater artifacts"). Root cause and
+fix are recorded in the Phase -1 commit that repairs `smoke.yml`.
+
+### CLI contract test
+`packages/desktop/scripts/cli-contract.mjs` (`pnpm test:contract`) — strict
+checks against the installed grok-local binary (`version --json`,
+`update --check --json`, `models`, `inspect --json`, `agent --help`); skips
+cleanly where grok-local is not installed (CI runners). Read-only; never
+loads or calls a model.
+
+## Phase log
+
+- Phase -1: DONE 2026-11-30 (commits 3783e10, d413d83). CI root cause found:
+  pnpm 9 forwards `--` verbatim, dropping `--publish never`, so electron-builder
+  defaulted to onTagOrDraft and failed publishing without a token. Contract
+  test passes 8/8 against live grok-local on the Mac and SKIPs on CI runners.
+- Phase 0: core DONE 2026-11-30 — resolver retargeted to grok-local
+  (GROK_LOCAL_PATH > GROK_BUILD_PATH > ~/.local/bin/grok-local > PATH),
+  config home ~/.grok-local (managed model block, session files, skills),
+  ACP auth gate removed for grok-local (live probe: authMethods=["xai.api_key"],
+  no authenticate round-trip; full ACP run streamed thought+message chunks and
+  returned the expected text, stopReason=end_turn), plan/tool-update/usage ACP
+  updates now surface as backend events, checkUpdate maps the fork JSON shape,
+  ACP is the default transport, typed event contract in packages/types,
+  systemone:status IPC (shim health + config pins + last-route evidence).
+  Verified on the Mac: pnpm install, typecheck, unit tests 254/254.
+  Deferred within program order (recorded, not skipped): node-pty service
+  (Phase 3, with the terminal panel), fs watcher + push status hub (Phase 1,
+  with the shell), onboard --check panel (Phase 1 settings shell).
+
+- Phase 0/1 scaffold: DONE 2026-11-30 — React 19 + Astryx 0.7.17 scaffold
+  committed on this branch. Duckets delegated the Astryx call ("do whatever
+  is better", 2026-11-30); Juno approved Astryx (his own pre-planned design
+  system, local-astryx skill) over vanilla React. @vitejs/plugin-react pinned
+  ^5 (latest wants vite ^8; project vite 7.3.6). astryx init + theme add
+  neutral run in packages/desktop (doctor: 22 pass / 0 fail); generated
+  src/astryx-themes.ts + AGENTS.md/GEMINI.md agent docs. New renderer at
+  src/renderer-react (Theme wrapper, live backend + SystemOne status via the
+  existing preload API), built by electron.vite.react.config.ts into
+  out/renderer-react, selected at runtime by GROK_DESKTOP_UI=react in
+  main/window-factory.ts (Solid stays default). tsconfig.react.json splits
+  typechecking (base tsconfig pins jsxImportSource=solid-js; the react vite
+  config also forces esbuild jsxImportSource=react). Verified on the Mac:
+  build:react OK, typecheck + typecheck:react OK, unit 254/254, contract
+  test OK, and the built app launched with GROK_DESKTOP_UI=react
+  (window ready, renderer loaded, zero errors in log).

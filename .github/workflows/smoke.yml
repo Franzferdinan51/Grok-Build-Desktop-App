@@ -25,12 +25,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test:unit
+      - run: pnpm --filter @grok-build/desktop test:contract
       - run: pnpm test:smoke
       - run: pnpm --filter @grok-build/desktop build
 
       - name: Package macOS updater artifacts
         if: runner.os == 'macOS'
-        run: pnpm --filter @grok-build/desktop package:mac -- --publish never
+        run: pnpm --filter @grok-build/desktop exec electron-builder --mac --config electron-builder.config.ts --publish never
+        env:
+          GROK_DESKTOP_REQUIRE_SIGNING: "0"
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
 
       - name: Verify macOS updater metadata
         if: runner.os == 'macOS'
@@ -42,7 +46,10 @@ jobs:
 
       - name: Package Windows updater artifacts
         if: runner.os == 'Windows'
-        run: pnpm --filter @grok-build/desktop package:win -- --publish never
+        run: pnpm --filter @grok-build/desktop exec electron-builder --win --x64 --config electron-builder.config.ts --publish never
+        env:
+          GROK_DESKTOP_REQUIRE_SIGNING: "0"
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
 
       - name: Verify Windows updater metadata
         if: runner.os == 'Windows'

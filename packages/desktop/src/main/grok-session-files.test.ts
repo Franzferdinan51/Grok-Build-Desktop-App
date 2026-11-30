@@ -10,7 +10,7 @@ function grokEnv(home: string): NodeJS.ProcessEnv {
 }
 
 test("encodeSessionCwd matches Grok's URL-encoded cwd groups", () => {
-  assert.equal(encodeSessionCwd("/Users/duckets/Desktop/Grok-Build-Desktop-App"), "%2FUsers%2Fduckets%2FDesktop%2FGrok-Build-Desktop-App")
+  assert.equal(encodeSessionCwd("/Users/example/Projects/Grok-Build-Desktop-App"), "%2FUsers%2Fexample%2FProjects%2FGrok-Build-Desktop-App")
 })
 
 test("readSessionPlan only returns the requested session's plan", () => {

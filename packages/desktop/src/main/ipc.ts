@@ -25,6 +25,7 @@ import { hostBrowserOpen, hostBrowserStatus, hostDesktopStatus } from "./host-co
 import { isRendererForbiddenStoreKey } from "./store-guard"
 import { normalizeDesktopNotification } from "./desktop-notifications"
 import { permissionResponse, type GrokAcpPermissionOption, type GrokAcpPermissionResponse } from "./grok-acp"
+import { systemOneStatus } from "./systemone-status"
 
 type Deps = {
   backend: () => GrokBuildBackend
@@ -62,6 +63,7 @@ export function registerIpcHandlers(deps: Deps): void {
   })
   ipcMain.handle("quick-entry:close", (event) => BrowserWindow.fromWebContents(event.sender)?.hide())
   ipcMain.handle("backend:status", () => deps.backend().status())
+  ipcMain.handle("systemone:status", () => systemOneStatus())
   ipcMain.handle("backend:models", () => deps.backend().models())
   ipcMain.handle("backend:cancel", () => deps.backend().cancel())
   ipcMain.handle("backend:permission-response", (event, requestId: string, response: unknown) => {

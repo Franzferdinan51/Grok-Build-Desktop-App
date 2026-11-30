@@ -42,7 +42,7 @@ let report_schema = #{
 };
 
 let desktop = if args == () { () } else { args.desktop };
-if desktop == () { desktop = "/Users/duckets/Desktop/Grok-Build-Desktop-App"; }
+if desktop == () { desktop = "/Users/duckets/Projects/Grok-Build-Desktop-App"; }
 
 let contract = "Product contract: Grok Build is the only coding backend; transport stays grok -p --output-format streaming-json; do not import Hermes or OpenClaw as a runtime; Telegram tokens stay in main/safeStorage; adapt UX into packages/desktop/src/main/telegram*.ts and telegram/agent-handler.ts.";
 

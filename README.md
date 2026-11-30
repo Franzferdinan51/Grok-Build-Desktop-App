@@ -311,7 +311,7 @@ The smoke suite uses temporary workspaces and validates the CLI/model catalog, c
 packages/desktop/       Electron + Solid desktop application
 docs/                   Architecture, providers, Telegram, Preview, and testing guides
 scripts/                Upstream synchronization helpers
-upstream/hermes/        Retained MIT Hermes reference sources and notices
+upstream/               (removed 2026-11-30, Phase -1: reference-only Hermes tree, nothing built or ran from it)
 ```
 
 ## Design and implementation references

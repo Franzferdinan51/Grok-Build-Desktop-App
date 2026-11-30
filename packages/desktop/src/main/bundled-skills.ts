@@ -11,7 +11,7 @@ export async function installBundledSkills(): Promise<number> {
   const packaged = join(process.resourcesPath, "grok-skills")
   const development = join(app.getAppPath(), "resources", "grok-skills")
   const sourceRoot = existsSync(packaged) ? packaged : development
-  const targetRoot = join(homedir(), ".grok", "skills")
+  const targetRoot = join(homedir(), ".grok-local", "skills")
   let installed = 0
   for (const name of SKILL_NAMES) {
     const source = join(sourceRoot, name)

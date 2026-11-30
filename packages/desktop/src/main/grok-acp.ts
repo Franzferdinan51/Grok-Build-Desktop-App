@@ -13,6 +13,9 @@ export type GrokAcpCallbacks = {
   onTool?: (title: string) => void
   onSession?: (sessionId: string) => void
   onSubagent?: (event: GrokAcpSubagentEvent) => void
+  onPlan?: (entries: unknown[]) => void
+  onToolUpdate?: (update: Record<string, any>) => void
+  onUsage?: (update: Record<string, any>) => void
   onPermissionRequest?: (request: GrokAcpPermissionRequest) => Promise<GrokAcpPermissionResponse>
 }
 
@@ -180,6 +183,9 @@ export function runGrokAcp(
         if (update.sessionUpdate === "agent_message_chunk" && typeof text === "string" && text) { output += text; callbacks.onText?.(text) }
         else if (update.sessionUpdate === "agent_thought_chunk" && typeof text === "string" && text) callbacks.onThought?.(text)
         else if (update.sessionUpdate === "tool_call") callbacks.onTool?.(String(update.title || update.rawInput?.command || "tool").slice(0, 160))
+        else if (update.sessionUpdate === "tool_call_update") callbacks.onToolUpdate?.(update)
+        else if (update.sessionUpdate === "plan") callbacks.onPlan?.(Array.isArray(update.entries) ? update.entries : [])
+        else if (update.sessionUpdate === "usage_update") callbacks.onUsage?.(update)
       }
     })
     child.stderr?.on("data", (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-4_000) })
@@ -190,8 +196,13 @@ export function runGrokAcp(
       try {
         const initialized = await request("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } } }) as Record<string, any>
         const authMethods = Array.isArray(initialized.authMethods) ? initialized.authMethods : []
-        if (!authMethods.some((method: any) => method?.id === "cached_token")) throw new Error("Grok is not signed in. Run `grok login` or use the default headless transport.")
-        await request("authenticate", { methodId: "cached_token" })
+        // grok-local (offline-first) advertises only "xai.api_key" and needs no
+        // authenticate round-trip — session/new proceeds directly (verified
+        // live against grok-local 0.7.0). Upstream grok offers "cached_token";
+        // authenticate only when that method is actually offered.
+        if (authMethods.some((method: any) => method?.id === "cached_token")) {
+          await request("authenticate", { methodId: "cached_token" })
+        }
         const started = await request("session/new", { cwd: options.cwd, mcpServers: [] }) as Record<string, any>
         sessionId = typeof started.sessionId === "string" ? started.sessionId : ""
         if (!sessionId) throw new Error("Grok ACP did not return a session ID")
