@@ -32,7 +32,7 @@ export type AdvancedSettings = {
 }
 
 export const ADVANCED_DEFAULTS: AdvancedSettings = {
-  transport: "headless",
+  transport: "acp",
   agent: "",
   agents: "",
   permissionMode: "auto",

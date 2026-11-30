@@ -43,7 +43,7 @@ function walk(root: string, scope: GrokSkill["scope"], output: GrokSkill[]): voi
 export function listGrokSkills(workspace?: string): GrokSkill[] {
   const found: GrokSkill[] = []
   if (workspace) { walk(join(workspace, ".grok", "skills"), "project", found); walk(join(workspace, ".agents", "skills"), "project", found) }
-  walk(join(homedir(), ".grok", "skills"), "user", found)
+  walk(join(homedir(), ".grok-local", "skills"), "user", found)
   walk(join(homedir(), ".agents", "skills"), "compatible", found)
   walk(join(homedir(), ".claude", "skills"), "compatible", found)
   const unique = new Map<string, GrokSkill>(); for (const skill of found) if (!unique.has(skill.name)) unique.set(skill.name, skill)

@@ -17,7 +17,7 @@ const PROBE_TIMEOUT_MS = 5_000
 
 export type GrokBuildCandidate = {
   command: string
-  source: "GROK_BUILD_PATH" | "PATH" | "COMMON_LOCATION"
+  source: "GROK_LOCAL_PATH" | "GROK_BUILD_PATH" | "PATH" | "COMMON_LOCATION"
 }
 
 export type ResolvedGrokBuild =
@@ -25,22 +25,23 @@ export type ResolvedGrokBuild =
   | { available: false; command: string; error: string }
 
 export function grokBuildCandidates(environment: NodeJS.ProcessEnv = process.env): GrokBuildCandidate[] {
-  const explicit = environment.GROK_BUILD_PATH?.trim()
-  // A GUI-launched Electron app does not inherit the shell's PATH.  A plain
-  // `grok` is the historical default, not an explicit location, so prefer
-  // xAI's managed install before probing PATH. This makes updates deterministic
-  // and still respects a real absolute/custom GROK_BUILD_PATH override.
+  // grok-local is the only supported CLI (offline-first fork). GROK_LOCAL_PATH
+  // is the primary override; GROK_BUILD_PATH remains as a legacy alias.
+  // A GUI-launched Electron app does not inherit the shell's PATH, so common
+  // locations are probed before the PATH candidate.
+  const localExplicit = environment.GROK_LOCAL_PATH?.trim()
+  const legacyExplicit = environment.GROK_BUILD_PATH?.trim()
   const candidates: GrokBuildCandidate[] = []
-  if (explicit && explicit !== "grok") candidates.push({ command: explicit, source: "GROK_BUILD_PATH" })
+  if (localExplicit && localExplicit !== "grok-local") candidates.push({ command: localExplicit, source: "GROK_LOCAL_PATH" })
+  if (legacyExplicit && legacyExplicit !== "grok" && legacyExplicit !== "grok-local") candidates.push({ command: legacyExplicit, source: "GROK_BUILD_PATH" })
   for (const command of [
-    join(homedir(), ".grok", "bin", "grok"),
-    join(homedir(), ".local", "bin", "grok"),
-    "/opt/homebrew/bin/grok",
-    "/usr/local/bin/grok",
+    join(homedir(), ".local", "bin", "grok-local"),
+    "/opt/homebrew/bin/grok-local",
+    "/usr/local/bin/grok-local",
   ]) {
     if (existsSync(command) && !candidates.some((candidate) => candidate.command === command)) candidates.push({ command, source: "COMMON_LOCATION" })
   }
-  candidates.push({ command: "grok", source: "PATH" })
+  candidates.push({ command: "grok-local", source: "PATH" })
   return candidates
 }
 
@@ -67,7 +68,7 @@ export async function probeGrokBuild(candidate: GrokBuildCandidate): Promise<Res
       command: candidate.command,
       error: candidate.source === "GROK_BUILD_PATH"
         ? `GROK_BUILD_PATH could not run Grok Build: ${message}`
-        : "Install Grok Build or set GROK_BUILD_PATH.",
+        : "Install grok-local or set GROK_LOCAL_PATH.",
     }
   }
 }
@@ -79,5 +80,5 @@ export async function resolveGrokBuild(environment: NodeJS.ProcessEnv = process.
     if (result.available) return result
   }
   const candidate = candidates[0]
-  return { available: false, command: candidate.command, error: "Install Grok Build or set GROK_BUILD_PATH." }
+  return { available: false, command: candidate.command, error: "Install grok-local or set GROK_LOCAL_PATH." }
 }

@@ -55,4 +55,20 @@ loads or calls a model.
 
 ## Phase log
 
-- Phase -1: in progress (this file).
+- Phase -1: DONE 2026-11-30 (commits 3783e10, d413d83). CI root cause found:
+  pnpm 9 forwards  verbatim, dropping , so electron-builder
+  defaulted to onTagOrDraft and failed publishing without a token. Contract
+  test passes 8/8 against live grok-local on the Mac and SKIPs on CI runners.
+- Phase 0: core DONE 2026-11-30 — resolver retargeted to grok-local
+  (GROK_LOCAL_PATH > GROK_BUILD_PATH > ~/.local/bin/grok-local > PATH),
+  config home ~/.grok-local (managed model block, session files, skills),
+  ACP auth gate removed for grok-local (live probe: authMethods=[xai.api_key],
+  no authenticate round-trip; full ACP run streamed thought+message chunks and
+  returned the expected text, stopReason=end_turn), plan/tool-update/usage ACP
+  updates now surface as backend events, checkUpdate maps the fork JSON shape,
+  ACP is the default transport, typed event contract in packages/types,
+  systemone:status IPC (shim health + config pins + last-route evidence).
+  Verified on the Mac: pnpm install, typecheck, unit tests 254/254.
+  Deferred within program order (recorded, not skipped): node-pty service
+  (Phase 3, with the terminal panel), fs watcher + push status hub (Phase 1,
+  with the shell), onboard --check panel (Phase 1 settings shell).

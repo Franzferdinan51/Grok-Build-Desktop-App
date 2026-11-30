@@ -329,7 +329,7 @@ export class GrokBuildBackend {
   private async prepareNvidiaModel(modelId?: string): Promise<string | undefined> {
     if (!modelId) return modelId
     let tables: GrokModelTable[] = []
-    try { tables = parseGrokModelTables(await readFile(join(homedir(), ".grok", "config.toml"), "utf8")) }
+    try { tables = parseGrokModelTables(await readFile(join(homedir(), ".grok-local", "config.toml"), "utf8")) }
     catch { tables = [] }
     if (!needsNvidiaStreamCompat(modelId, tables)) return modelId
     const upstream = resolveNvidiaUpstream(modelId, tables)
@@ -445,7 +445,16 @@ export class GrokBuildBackend {
     const status = await this.status()
     if (!status.available) throw new Error(status.error)
     const { stdout } = await execFileAsync(status.command, ["update", "--check", "--json"], { timeout: 30_000, maxBuffer: 1_000_000 })
-    return JSON.parse(stdout) as GrokBuildUpdateStatus
+    const raw = JSON.parse(stdout) as Record<string, unknown>
+    // grok-local shape: { grokLocal, latestGrokLocal, updateAvailable,
+    // latestReleaseUrl, asset, error } — map onto the desktop status type.
+    return {
+      currentVersion: String(raw.currentVersion ?? raw.grokLocal ?? ""),
+      latestVersion: String(raw.latestVersion ?? raw.latestGrokLocal ?? ""),
+      updateAvailable: Boolean(raw.updateAvailable),
+      channel: raw.channel === "alpha" ? "alpha" : "stable",
+      error: typeof raw.error === "string" ? raw.error : null,
+    } satisfies GrokBuildUpdateStatus
   }
 
   async installUpdate(channel: "stable" | "alpha" = "stable"): Promise<GrokBuildUpdateStatus> {
@@ -558,6 +567,9 @@ export class GrokBuildBackend {
           onTool: (title) => onEvent({ type: "phase", phase: "executing", data: `ACP tool: ${title}` }),
           onSession: (sessionId) => onEvent({ type: "phase", phase: "executing", data: `ACP session ${sessionId}` }),
           onSubagent: (event) => onEvent({ type: `subagent.${event.status === "running" ? "started" : event.status}`, id: event.id, label: event.label, durationMs: event.durationMs, toolCalls: event.toolCalls, turns: event.turns }),
+          onPlan: (entries) => onEvent({ type: "plan", entries }),
+          onToolUpdate: (update) => onEvent({ type: "tool-update", update }),
+          onUsage: (update) => onEvent({ type: "usage", usage: update }),
           onPermissionRequest: hooks?.onPermissionRequest,
         })
         onEvent({ type: "end", sessionId: result.sessionId })
