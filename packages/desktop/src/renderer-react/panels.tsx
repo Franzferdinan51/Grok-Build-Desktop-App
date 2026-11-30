@@ -69,6 +69,12 @@ function useList<T>(fn: () => Promise<T[]>) {
   return items
 }
 
+function cleanRunTitle(prompt: string): string {
+  const firstLine = prompt.split("\n").map((l) => l.trim()).find((l) => l.length > 0) ?? ""
+  const cut = firstLine.split(" ## ")[0].trim()
+  return (cut || firstLine).slice(0, 90)
+}
+
 export function RunsPanel() {
   const runs = useList(() => window.api.grokRuns.list())
   return (
@@ -78,7 +84,7 @@ export function RunsPanel() {
         runs.slice(0, 20).map((r) => (
           <Card key={r.id} padding={3}>
             <Text weight="semibold">{r.status}</Text>{" "}
-            <Text>{r.prompt.slice(0, 90)}</Text>{" "}
+            <Text>{cleanRunTitle(r.prompt)}</Text>{" "}
             <Text type="supporting">{r.model ?? ""} · {new Date(r.startedAt).toLocaleString()}</Text>
           </Card>
         ))}
@@ -158,7 +164,8 @@ export function HealthPanel() {
           {row("grok-local CLI", data.backend.available, `${data.backend.command} ${data.backend.version ?? ""}`.trim())}
           {row("Model catalog", data.models.models.length > 0, `${data.models.models.length} models · default ${data.models.defaultModel ?? "—"}`)}
           {row("SystemOne shim", data.systemone.shimHealthy, `${data.systemone.shimUrl} · ${data.systemone.decisionModel} / ${data.systemone.fastModel}`)}
-          {row("LM Studio", data.studio.reachable, data.studio.baseUrl)}
+          {row("LM Studio", data.studio.lmStudio.reachable, `${data.studio.lmStudio.baseUrl} · ${data.studio.lmStudio.loaded} loaded / ${data.studio.lmStudio.total} models`)}
+          {data.studio.configured ? row("Local Studio controller", data.studio.reachable, data.studio.baseUrl) : null}
         </>
       ) : <Text>Probing…</Text>}
       <Button label="Re-run checks" icon={<RefreshCw size={14} />} onClick={() => void refresh()} />

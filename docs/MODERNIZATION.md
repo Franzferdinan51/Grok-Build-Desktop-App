@@ -126,3 +126,22 @@ loads or calls a model.
   shiki/KaTeX/Mermaid rendering, @-file mentions + image paste in the
   composer, LM Studio loaded-state in the model picker, and deleting the
   Solid chat (only at full parity).
+
+- Vision/computer-use retro-verification (2026-11-30, Duckets' standing
+  requirement): launched the built React app on the Mac, drove it with
+  computer use and read screenshots with vision. VERIFIED WORKING: shell
+  layout (rail/sidebar/status bar), Agents sessions list + session switching,
+  transcript rendering (markdown, collapsed Thinking blocks), Cmd+K palette,
+  Settings + Health panel, light theme (legible, correct), Runs list.
+  DEFECTS FOUND + FIXED same run: (1) LM Studio health/status probed the
+  Local Studio *controller* at :8080 and reported Problem — LM Studio is
+  :1234; snapshot now carries a real lmStudio probe (/api/v0/models,
+  loaded/total counts), Health + StatusBar read it, controller row labelled
+  honestly. (2) Context inspector broke words mid-word (Qw/enTest,
+  prime-/splash) — break-word CSS for the inspector. (3) Session msg counts
+  wrapped mid-token — nowrap. (4) Transcript empty state was one faint hint
+  line — centred empty state. (5) Runs rows showed raw prompt scaffolding
+  (## Safe host actions…) — titles cleaned to the first user line.
+  NOTED for Phase 4: theme picker is three full-width bars; should be a
+  segmented control. Computer session ended explicitly per discipline;
+  visual re-check of these fixes happens in the next GUI session.

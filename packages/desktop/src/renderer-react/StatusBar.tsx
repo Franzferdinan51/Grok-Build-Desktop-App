@@ -53,7 +53,7 @@ export function StatusBar() {
       <HStack gap={4} align="center">
         <Text type="supporting">{dot(backend?.available)} grok-local {backend?.version ?? ""}</Text>
         <Text type="supporting">{dot(systemone?.shimHealthy)} SystemOne · {systemone?.modelSelection ?? "—"} / thinking {systemone?.thinking ?? "—"}</Text>
-        <Text type="supporting">{dot(studio?.reachable)} LM Studio {studio?.baseUrl ?? ""}</Text>
+        <Text type="supporting">{dot(studio?.lmStudio?.reachable)} LM Studio {studio?.lmStudio ? `${studio.lmStudio.loaded}/${studio.lmStudio.total} loaded` : ""}</Text>
         {project ? <Text type="supporting">{project.name}{project.branch ? ` · ${project.branch}` : ""}</Text> : null}
       </HStack>
     </footer>

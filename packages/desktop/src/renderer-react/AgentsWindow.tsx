@@ -203,7 +203,7 @@ export function AgentsWindow() {
             summaries.slice(0, 40).map((s) => (
               <button key={s.id} className={`side-item${thread?.id === s.id ? " side-item-active" : ""}`} onClick={() => void openThread(s.id)}>
                 <Text>{s.title || "Untitled"}</Text>{" "}
-                <Text type="supporting">{s.messageCount} msgs</Text>
+                <span style={{ whiteSpace: "nowrap" }}><Text type="supporting">{s.messageCount} msgs</Text></span>
               </button>
             ))}
         </VStack>
@@ -225,7 +225,15 @@ export function AgentsWindow() {
               )
             })}
           </div>
-          {transcript.length === 0 ? <Text type="supporting">Start a run — ACP streaming, plan/tool/usage cards, permission prompts inline.</Text> : null}
+          {transcript.length === 0 ? (
+            <div className="agents-empty">
+              <VStack gap={2}>
+                <Heading level={2}>No run yet</Heading>
+                <Text type="supporting">Start a run — ACP streaming, plan/tool/usage cards, permission prompts inline.</Text>
+                <Text type="supporting">Pick a saved session on the left, or type below to start a new one.</Text>
+              </VStack>
+            </div>
+          ) : null}
         </div>
 
         {permission ? (

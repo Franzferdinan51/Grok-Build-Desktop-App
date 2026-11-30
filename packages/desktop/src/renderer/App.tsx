@@ -138,7 +138,7 @@ export function App(props: { backendStatus: Accessor<BackendStatus> }) {
   const [runs, setRuns] = createSignal<GrokRunRecord[]>([])
   const [artifacts, setArtifacts] = createSignal<ArtifactRecord[]>([])
   const [localStudioURL, setLocalStudioURL] = createSignal("")
-  const [localStudio, setLocalStudio] = createSignal<LocalStudioSnapshot>({ configured: false, reachable: false, baseUrl: "" })
+  const [localStudio, setLocalStudio] = createSignal<LocalStudioSnapshot>({ configured: false, reachable: false, baseUrl: "", lmStudio: { reachable: false, baseUrl: "http://127.0.0.1:1234", loaded: 0, total: 0 } })
   const [catalog, setCatalog] = createSignal<GrokBuildModelCatalog>({ models: [] })
   const [model, setModel] = createSignal("")
   const [skills, setSkills] = createSignal<GrokSkill[]>([])
