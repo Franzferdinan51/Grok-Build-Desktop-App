@@ -15,7 +15,7 @@ import { listGrokSkills } from "./grok-skills"
 import { listGrokWorkflows } from "./grok-workflows"
 import { readSessionPlan } from "./grok-session-files"
 import { BrowserManager } from "./browser-manager"
-import { addSchedule, listSchedules, onScheduleEvent, removeSchedule, runScheduleNow, toggleSchedule, type NewSchedule } from "./scheduled-tasks"
+import { addSchedule, listSchedules, onScheduleEvent, removeSchedule, runScheduleNow, toggleSchedule, updateSchedule, type NewSchedule, type ScheduleUpdate } from "./scheduled-tasks"
 import { addCustomProvider, listProviderSecrets, removeCustomProvider, removeProviderSecret, saveProviderSecret, saveProviderSettings, testProvider } from "./model-secrets"
 import { applyGitFileAction, createGitWorktree, gitBranches, gitChangedFiles, gitFileDiff, gitWorktrees, listWorkspaceFiles, listWorkspaceTree, readWorkspaceFile, runWorkspaceCommand, writeWorkspaceFile } from "./workspace-tools"
 import { PreviewServer } from "./preview-server"
@@ -252,6 +252,7 @@ export function registerIpcHandlers(deps: Deps): void {
   ipcMain.handle("backend:session-plan", (_event, cwd: string, sessionId?: string) => readSessionPlan(cwd, sessionId))
   ipcMain.handle("schedules:list", () => listSchedules())
   ipcMain.handle("schedules:add", (_event, input: NewSchedule) => addSchedule(input))
+  ipcMain.handle("schedules:update", (_event, id: string, patch: ScheduleUpdate) => updateSchedule(id, patch))
   ipcMain.handle("schedules:remove", (_event, id: string) => removeSchedule(id))
   ipcMain.handle("schedules:toggle", (_event, id: string, enabled: boolean) => toggleSchedule(id, enabled))
   ipcMain.handle("schedules:run-now", (_event, id: string) => runScheduleNow(id))

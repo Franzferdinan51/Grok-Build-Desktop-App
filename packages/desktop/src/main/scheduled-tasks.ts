@@ -4,7 +4,9 @@ import { finishGrokRun, startGrokRun } from "./grok-runs"
 import { recordGrokRunEvent } from "./grok-runs"
 import { getStore, type ScheduledGrokTask } from "./store"
 import { saveConversation, type StoredChatLog, type StoredChatThread } from "./conversation-store"
-import { withRunNowPatch, withScheduleFinishPatch, withScheduleRunningPatch } from "./scheduled-tasks-utils"
+import { updateScheduleById, withRunNowPatch, withScheduleFinishPatch, withScheduleRunningPatch, type ScheduleUpdate } from "./scheduled-tasks-utils"
+
+export type { ScheduleUpdate }
 
 export type ScheduledTaskEvent = { taskId: string; name: string; status: "running" | "completed" | "failed"; detail?: string; at: number; runId?: string; threadId?: string }
 type ScheduleListener = (event: ScheduledTaskEvent) => void
@@ -21,6 +23,11 @@ export function addSchedule(input: NewSchedule): ScheduledGrokTask {
   if (!input.name.trim() || !input.prompt.trim() || !input.cwd.trim()) throw new Error("Name, prompt, and workspace are required")
   const task: ScheduledGrokTask = { name: input.name.trim(), prompt: input.prompt.trim(), cwd: input.cwd.trim(), model: input.model?.trim() || undefined, runAt: input.runAt, repeatMinutes: input.repeatMinutes, id: randomUUID(), enabled: true, nextRunAt: input.runAt }
   getStore().set("schedules", [...listSchedules(), task]); return task
+}
+export function updateSchedule(id: string, patch: ScheduleUpdate): ScheduledGrokTask {
+  const updated = updateScheduleById(listSchedules(), id, patch)
+  getStore().set("schedules", updated)
+  return updated.find((task) => task.id === id) as ScheduledGrokTask
 }
 export function removeSchedule(id: string) { getStore().set("schedules", listSchedules().filter((task) => task.id !== id)) }
 export function toggleSchedule(id: string, enabled: boolean) { getStore().set("schedules", listSchedules().map((task) => task.id === id ? { ...task, enabled } : task)) }

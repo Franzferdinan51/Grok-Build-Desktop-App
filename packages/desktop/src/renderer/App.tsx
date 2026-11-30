@@ -2283,6 +2283,7 @@ export function App(props: { backendStatus: Accessor<BackendStatus> }) {
           onRun={async (id) => { await window.api.schedules.runNow(id); setSchedules(await window.api.schedules.list()) }}
           onOpenResult={(task) => void openScheduledResult(task)}
           onToggle={async (id, enabled) => { await window.api.schedules.toggle(id, enabled); setSchedules(await window.api.schedules.list()) }}
+          onUpdate={async (id, patch) => { await window.api.schedules.update(id, patch); setSchedules(await window.api.schedules.list()) }}
           onRemove={async (id) => { await window.api.schedules.remove(id); setSchedules(await window.api.schedules.list()) }}
         />
       </Show>

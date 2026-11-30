@@ -1,8 +1,14 @@
 import { For, Show, createMemo, createSignal } from "solid-js"
-import type { ScheduledGrokTask } from "../../preload"
+import type { ScheduleUpdate, ScheduledGrokTask } from "../../preload"
 import { filterSchedules, formatRepeat, scheduleState } from "../page-lists"
 import { PageEmpty, PageShell } from "./PageShell"
 import { UI_ICONS } from "../assets/ui-icons"
+
+const toLocalInputValue = (ms: number): string => {
+  const d = new Date(ms)
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
 
 export function ScheduledPanel(props: {
   schedules: ScheduledGrokTask[]
@@ -20,10 +26,29 @@ export function ScheduledPanel(props: {
   onOpenResult: (task: ScheduledGrokTask) => void
   onToggle: (id: string, enabled: boolean) => void
   onRemove: (id: string) => void
+  onUpdate: (id: string, patch: ScheduleUpdate) => void
 }) {
   const [query, setQuery] = createSignal("")
   const [selected, setSelected] = createSignal("")
   const [composing, setComposing] = createSignal(false)
+  const [editing, setEditing] = createSignal(false)
+  const [editName, setEditName] = createSignal("")
+  const [editAt, setEditAt] = createSignal("")
+  const [editPrompt, setEditPrompt] = createSignal("")
+  const [editRepeat, setEditRepeat] = createSignal(0)
+  const [editCwd, setEditCwd] = createSignal("")
+  const [editModel, setEditModel] = createSignal("")
+  const canSaveEdit = createMemo(() => Boolean(editName().trim() && editPrompt().trim() && editCwd().trim() && editAt()))
+  const startEdit = (task: ScheduledGrokTask) => {
+    setEditName(task.name); setEditPrompt(task.prompt); setEditCwd(task.cwd); setEditModel(task.model || "")
+    setEditAt(toLocalInputValue(task.runAt)); setEditRepeat(task.repeatMinutes || 0); setEditing(true)
+  }
+  const saveEdit = (task: ScheduledGrokTask) => {
+    const runAt = new Date(editAt()).getTime()
+    if (!Number.isFinite(runAt)) return
+    props.onUpdate(task.id, { name: editName(), prompt: editPrompt(), cwd: editCwd(), model: editModel(), runAt, repeatMinutes: editRepeat() })
+    setEditing(false)
+  }
   const visible = createMemo(() => filterSchedules(props.schedules, query()))
   const active = createMemo(() => visible().find((task) => task.id === selected()) || visible()[0])
   const canCreate = createMemo(() => Boolean(props.name.trim() && props.prompt.trim() && props.workspace && props.at))
@@ -44,7 +69,7 @@ export function ScheduledPanel(props: {
       <div class="master-detail">
         <aside class="list-column">
           <For each={visible()} fallback={<p class="tree-pane__hint">No schedules match this filter.</p>}>{(task) =>
-            <button class={`list-row ${active()?.id === task.id && !composing() ? "active" : ""}`} onClick={() => { setSelected(task.id); setComposing(false) }}>
+            <button class={`list-row ${active()?.id === task.id && !composing() ? "active" : ""}`} onClick={() => { setSelected(task.id); setComposing(false); setEditing(false) }}>
               <strong>{task.name}</strong>
               <span>{new Date(task.nextRunAt).toLocaleString()} · {formatRepeat(task.repeatMinutes)}</span>
               <i class={`status-pill status-pill--${scheduleState(task)}`}>{scheduleState(task)}</i>
@@ -66,12 +91,28 @@ export function ScheduledPanel(props: {
                 <Show when={task().model}><div><dt>Model</dt><dd>{task().model}</dd></div></Show>
                 <Show when={task().lastStatus || task().lastError}><div><dt>Last run</dt><dd>{task().lastStatus || "failed"}{task().lastRunAt ? ` · ${new Date(task().lastRunAt!).toLocaleString()}` : ""}{task().lastError ? ` · ${task().lastError}` : ""}</dd></div></Show>
               </dl>
+              <Show when={editing()} fallback={
               <div class="detail-actions">
                 <button class="primary" onClick={() => props.onRun(task().id)}>Run now</button>
+                <button onClick={() => startEdit(task())}>Edit</button>
                 <button disabled={!task().lastThreadId} onClick={() => props.onOpenResult(task())}>Open last result</button>
                 <button onClick={() => props.onToggle(task().id, !task().enabled)}>{task().enabled ? "Pause" : "Enable"}</button>
                 <button onClick={() => props.onRemove(task().id)}>Delete</button>
               </div>
+              }>
+                <div class="form-stack">
+                  <label>Name<input value={editName()} onInput={(event) => setEditName(event.currentTarget.value)} placeholder="Task name" /></label>
+                  <label>When<input type="datetime-local" value={editAt()} onInput={(event) => setEditAt(event.currentTarget.value)} /></label>
+                  <label>Repeat minutes<input type="number" min="0" value={editRepeat()} onInput={(event) => setEditRepeat(Number(event.currentTarget.value))} placeholder="0 for once" /></label>
+                  <label>Workspace<input value={editCwd()} onInput={(event) => setEditCwd(event.currentTarget.value)} placeholder="Working directory" /></label>
+                  <label>Model<input value={editModel()} onInput={(event) => setEditModel(event.currentTarget.value)} placeholder="Blank for default" /></label>
+                  <label>Prompt<textarea value={editPrompt()} onInput={(event) => setEditPrompt(event.currentTarget.value)} placeholder="Coding task prompt" /></label>
+                </div>
+                <div class="detail-actions">
+                  <button class="primary" disabled={!canSaveEdit()} onClick={() => saveEdit(task())}>Save changes</button>
+                  <button onClick={() => setEditing(false)}>Cancel</button>
+                </div>
+              </Show>
             </article>
           }</Show>
         }>

@@ -6,6 +6,10 @@ import { Text } from "@astryxdesign/core/Text"
 import { Card } from "@astryxdesign/core/Card"
 import { Button } from "@astryxdesign/core/Button"
 import { RefreshCw } from "lucide-react"
+import { TextInput } from "@astryxdesign/core/TextInput"
+import { TextArea } from "@astryxdesign/core/TextArea"
+import { NumberInput } from "@astryxdesign/core/NumberInput"
+import { Switch } from "@astryxdesign/core/Switch"
 import { SECTIONS } from "./sections"
 import { notify, useShell, type SectionId, type ThemeMode } from "./store"
 export { BrowserPanel } from "./BrowserPanel"
@@ -267,8 +271,26 @@ export function ExtensionsPanel() {
   )
 }
 
+type ScheduleTask = Awaited<ReturnType<typeof window.api.schedules.list>>[number]
+
+/** Epoch ms -> the `datetime-local` string the edit form binds to (local time). */
+function toLocalInputValue(ms: number): string {
+  const d = new Date(ms)
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
 export function ScheduledPanel() {
-  const [tasks, setTasks] = useState<Awaited<ReturnType<typeof window.api.schedules.list>> | null>(null)
+  const [tasks, setTasks] = useState<ScheduleTask[] | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [name, setName] = useState("")
+  const [prompt, setPrompt] = useState("")
+  const [cwd, setCwd] = useState("")
+  const [model, setModel] = useState("")
+  const [when, setWhen] = useState("")
+  const [repeatMinutes, setRepeatMinutes] = useState(0)
+  const [enabled, setEnabled] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const reload = useCallback(async () => {
     try { setTasks(await window.api.schedules.list()) } catch { setTasks([]) }
   }, [])
@@ -277,26 +299,71 @@ export function ScheduledPanel() {
     const off = window.api.schedules.onEvent(() => { void reload() })
     return off
   }, [reload])
-  const toggle = async (id: string, enabled: boolean) => {
+  const toggle = async (id: string, nextEnabled: boolean) => {
     try {
-      await window.api.schedules.toggle(id, enabled)
+      await window.api.schedules.toggle(id, nextEnabled)
       await reload()
     } catch (e) {
       notify({ kind: "error", title: "Toggle failed", body: e instanceof Error ? e.message : String(e) })
     }
   }
+  const startEdit = (t: ScheduleTask) => {
+    setEditingId(t.id)
+    setName(t.name)
+    setPrompt(t.prompt)
+    setCwd(t.cwd)
+    setModel(t.model ?? "")
+    setWhen(toLocalInputValue(t.runAt))
+    setRepeatMinutes(t.repeatMinutes ?? 0)
+    setEnabled(t.enabled)
+    setError(null)
+  }
+  const canSave = Boolean(name.trim() && prompt.trim() && cwd.trim() && when)
+  const saveEdit = async () => {
+    if (!editingId || !canSave) return
+    const runAt = new Date(when).getTime()
+    if (!Number.isFinite(runAt)) { setError("A valid run time is required"); return }
+    try {
+      await window.api.schedules.update(editingId, { name, prompt, cwd, model, runAt, repeatMinutes, enabled })
+      setEditingId(null)
+      setError(null)
+      await reload()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
   return (
     <VStack gap={3} padding={6}>
       <Heading level={1}>Scheduled</Heading>
-      <Text type="supporting">Enable/disable uses the existing schedules IPC. Editing a schedule's prompt or timing still happens when creating it — there is no edit IPC, so this panel does not fake one.</Text>
+      <Text type="supporting">Enable/disable, run-now state and edits all go through the schedules IPC. Editing patches the stored schedule in place — its id and run history are kept.</Text>
       {tasks === null ? <Text>Loading…</Text> : tasks.length === 0 ? <Text type="supporting">No scheduled tasks.</Text> :
         tasks.map((t) => (
           <Card key={t.id} padding={3}>
-            <HStack gap={2} align="center">
-              <Text weight="semibold">{t.name}</Text>
-              <Text type="supporting">{t.enabled ? "enabled" : "disabled"} · next {new Date(t.nextRunAt).toLocaleString()}{t.running ? " · running" : ""}{t.lastStatus ? ` · last ${t.lastStatus}` : ""}</Text>
-              <Button label={t.enabled ? "Disable" : "Enable"} variant="secondary" onClick={() => void toggle(t.id, !t.enabled)} />
-            </HStack>
+            {editingId === t.id ? (
+              <VStack gap={2}>
+                <Heading level={2}>Edit schedule</Heading>
+                <TextInput label="Name" value={name} onChange={setName} />
+                <TextArea label="Prompt" value={prompt} onChange={setPrompt} />
+                <TextInput label="Workspace" value={cwd} onChange={setCwd} />
+                <TextInput label="Model (blank = default)" value={model} onChange={setModel} />
+                <Text type="supporting">When</Text>
+                <input className="composer-input" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
+                <NumberInput label="Repeat minutes (0 = once)" value={repeatMinutes} onChange={setRepeatMinutes} />
+                <Switch label="Enabled" value={enabled} onChange={setEnabled} />
+                {error ? <Text type="supporting">{error}</Text> : null}
+                <HStack gap={2}>
+                  <Button label="Save changes" variant="primary" isDisabled={!canSave} onClick={() => void saveEdit()} />
+                  <Button label="Cancel" variant="secondary" onClick={() => { setEditingId(null); setError(null) }} />
+                </HStack>
+              </VStack>
+            ) : (
+              <HStack gap={2} align="center">
+                <Text weight="semibold">{t.name}</Text>
+                <Text type="supporting">{t.enabled ? "enabled" : "disabled"} · next {new Date(t.nextRunAt).toLocaleString()}{t.running ? " · running" : ""}{t.lastStatus ? ` · last ${t.lastStatus}` : ""}</Text>
+                <Button label="Edit" variant="secondary" onClick={() => startEdit(t)} />
+                <Button label={t.enabled ? "Disable" : "Enable"} variant="secondary" onClick={() => void toggle(t.id, !t.enabled)} />
+              </HStack>
+            )}
           </Card>
         ))}
     </VStack>
