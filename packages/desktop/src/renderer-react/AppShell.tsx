@@ -5,7 +5,7 @@ import { useShell, type SectionId } from "./store"
 import { StatusBar } from "./StatusBar"
 import { CommandPalette } from "./CommandPalette"
 import { ToastHub } from "./ToastHub"
-import { PlaceholderPanel, RunsPanel, RuntimePanel, ScheduledPanel, SettingsPanel, SkillsPanel } from "./panels"
+import { PlaceholderPanel, RunsPanel, RuntimePanel, ScheduledPanel, SettingsPanel, ExtensionsPanel } from "./panels"
 import { AgentsWindow } from "./AgentsWindow"
 import { WorkspacePanel } from "./WorkspacePanel"
 import { ReviewPanel } from "./ReviewPanel"
@@ -18,7 +18,7 @@ function Panel({ section }: { section: SectionId }) {
     case "review": return <ReviewPanel />
     case "terminal": return <TerminalPanel />
     case "runs": return <RunsPanel />
-    case "skills": return <SkillsPanel />
+    case "skills": return <ExtensionsPanel />
     case "scheduled": return <ScheduledPanel />
     case "runtime": return <RuntimePanel />
     case "settings": return <SettingsPanel />

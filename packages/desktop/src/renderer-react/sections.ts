@@ -12,7 +12,7 @@ export const SECTIONS: SectionDef[] = [
   { id: "terminal", label: "Terminal", icon: SquareTerminal, phase: "Phase 3" },
   { id: "runs", label: "Runs", icon: History, phase: "Phase 4" },
   { id: "review", label: "Review", icon: GitCompareArrows, phase: "Phase 3" },
-  { id: "skills", label: "Skills", icon: Sparkles, phase: "Phase 4" },
+  { id: "skills", label: "Extensions", icon: Sparkles, phase: "Phase 4" },
   { id: "scheduled", label: "Scheduled", icon: CalendarClock, phase: "Phase 4" },
   { id: "runtime", label: "Runtime", icon: Cpu, phase: "Phase 4" },
   { id: "telegram", label: "Agent", icon: Send, phase: "Phase 4" },

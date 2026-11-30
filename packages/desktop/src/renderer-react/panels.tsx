@@ -95,16 +95,132 @@ export function RunsPanel() {
 
 export function SkillsPanel() {
   const skills = useList(() => window.api.skills.list())
+  if (skills === null) return <Text>Loading…</Text>
+  if (skills.length === 0) return <Text type="supporting">No skills found.</Text>
   return (
-    <VStack gap={3} padding={6}>
-      <Heading level={1}>Skills</Heading>
-      {skills === null ? <Text>Loading…</Text> : skills.length === 0 ? <Text type="supporting">No skills found.</Text> :
-        skills.map((s) => (
-          <Card key={s.path} padding={3}>
-            <Text weight="semibold">{s.name}</Text>{" "}
-            <Text type="supporting">{s.scope} · {s.description}</Text>
-          </Card>
+    <VStack gap={3}>
+      {skills.map((sk) => (
+        <Card key={sk.path} padding={3}>
+          <Text weight="semibold">{sk.name}</Text>{" "}
+          <Text type="supporting">{sk.scope} · {sk.description}</Text>
+        </Card>
+      ))}
+    </VStack>
+  )
+}
+
+type ExtTab = "skills" | "mcp" | "hooks" | "plugins" | "personas" | "workflows"
+const EXT_TABS: { id: ExtTab; label: string }[] = [
+  { id: "skills", label: "Skills" },
+  { id: "mcp", label: "MCP servers" },
+  { id: "hooks", label: "Hooks" },
+  { id: "plugins", label: "Plugins" },
+  { id: "personas", label: "Personas & agents" },
+  { id: "workflows", label: "Workflows" },
+]
+
+/**
+ * Extensions hub (Phase 4, item 2). One section, tabbed. Every tab is
+ * READ-ONLY: MCP/plugin rows come from `grok-local mcp list` /
+ * `plugin list`, hooks from `inspect --json`, personas/agents from the
+ * bundled listings under ~/.grok-local/bundled — all via the parity
+ * IPC in main. There are no enable/disable or install actions because
+ * the CLI surfaces used here are list-only; management stays in the
+ * TUI / CLI, and the copy says so.
+ */
+export function ExtensionsPanel() {
+  const [tab, setTab] = useState<ExtTab>("skills")
+  const [ext, setExt] = useState<Awaited<ReturnType<typeof window.api.parity.extensions>> | null>(null)
+  const workflows = useList(() => window.api.backend.workflows())
+
+  useEffect(() => {
+    if (tab === "skills" || tab === "workflows" || ext !== null) return
+    let live = true
+    window.api.parity.extensions().then((v) => { if (live) setExt(v) }).catch(() => { if (live) setExt({ mcp: [], plugins: [], hooks: [], bundled: [], errors: { mcp: "extensions probe failed" } }) })
+    return () => { live = false }
+  }, [tab, ext])
+
+  const personas = ext?.bundled.filter((b) => b.kind !== "workflow") ?? []
+  const bundledWorkflows = ext?.bundled.filter((b) => b.kind === "workflow") ?? []
+
+  return (
+    <VStack gap={4} padding={6}>
+      <Heading level={1}>Extensions</Heading>
+      <HStack gap={1} role="tablist" aria-label="Extensions">
+        {EXT_TABS.map((t) => (
+          <Button key={t.id} label={t.label} variant={tab === t.id ? "primary" : "secondary"} aria-pressed={tab === t.id} onClick={() => setTab(t.id)} />
         ))}
+      </HStack>
+      {tab === "skills" ? <SkillsPanel /> : null}
+      {tab === "mcp" ? (
+        <VStack gap={3}>
+          <Text type="supporting">From `grok-local mcp list` (read-only). Enable/disable and auth are managed in the TUI (`/mcps`) or config — no write actions here.</Text>
+          {ext === null ? <Text>Loading…</Text> : ext.errors.mcp ? <Text>Probe failed — {ext.errors.mcp}</Text> : ext.mcp.length === 0 ? <Text type="supporting">No MCP servers listed.</Text> :
+            ext.mcp.map((m) => (
+              <Card key={m.name} padding={3}>
+                <Text weight="semibold">{m.name}</Text>{" "}
+                <Text type="supporting">{m.scope ?? "—"} · {m.target}</Text>
+              </Card>
+            ))}
+        </VStack>
+      ) : null}
+      {tab === "hooks" ? (
+        <VStack gap={3}>
+          <Text type="supporting">From `grok-local inspect --json` (read-only, deduplicated by event + target).</Text>
+          {ext === null ? <Text>Loading…</Text> : ext.errors.hooks ? <Text>Probe failed — {ext.errors.hooks}</Text> : ext.hooks.length === 0 ? <Text type="supporting">No hooks reported.</Text> :
+            ext.hooks.map((h, i) => (
+              <Card key={`${h.event}-${h.target}-${i}`} padding={3}>
+                <Text weight="semibold">{h.event}</Text>{" "}
+                <Text type="supporting">{h.hookType} · {h.status} · {h.target}</Text>
+              </Card>
+            ))}
+        </VStack>
+      ) : null}
+      {tab === "plugins" ? (
+        <VStack gap={3}>
+          <Text type="supporting">From `grok-local plugin list` (read-only). Install/remove stays in the CLI.</Text>
+          {ext === null ? <Text>Loading…</Text> : ext.errors.plugins ? <Text>Probe failed — {ext.errors.plugins}</Text> : ext.plugins.length === 0 ? <Text type="supporting">No plugins listed.</Text> :
+            ext.plugins.map((pl) => (
+              <Card key={pl.id} padding={3}>
+                <Text weight="semibold">{pl.name}</Text>{" "}
+                <Text type="supporting">{pl.id} · {pl.source}</Text>
+              </Card>
+            ))}
+        </VStack>
+      ) : null}
+      {tab === "personas" ? (
+        <VStack gap={3}>
+          <Text type="supporting">Bundled agents, personas and roles shipped with grok-local (~/.grok-local/bundled). Read-only listing of what the TUI offers; custom personas are managed in the TUI.</Text>
+          {ext === null ? <Text>Loading…</Text> : personas.length === 0 ? <Text type="supporting">No bundled personas found.</Text> :
+            personas.map((b) => (
+              <Card key={`${b.kind}-${b.name}`} padding={3}>
+                <Text weight="semibold">{b.name}</Text>{" "}
+                <Text type="supporting">{b.kind}</Text>
+              </Card>
+            ))}
+        </VStack>
+      ) : null}
+      {tab === "workflows" ? (
+        <VStack gap={3}>
+          <Text type="supporting">Discovered .rhai workflows (project + user) via the existing workflows IPC, plus the workflows bundled with grok-local. Launching stays a composer action (`/workflow &lt;name&gt;`).</Text>
+          {workflows === null ? <Text>Loading…</Text> : workflows.length === 0 && bundledWorkflows.length === 0 ? <Text type="supporting">No workflows found.</Text> : (
+            <>
+              {workflows?.map((w) => (
+                <Card key={w.path} padding={3}>
+                  <Text weight="semibold">{w.name}</Text>{" "}
+                  <Text type="supporting">{w.scope} · {w.description}</Text>
+                </Card>
+              ))}
+              {bundledWorkflows.map((b) => (
+                <Card key={`bundled-${b.name}`} padding={3}>
+                  <Text weight="semibold">{b.name}</Text>{" "}
+                  <Text type="supporting">bundled</Text>
+                </Card>
+              ))}
+            </>
+          )}
+        </VStack>
+      ) : null}
     </VStack>
   )
 }
