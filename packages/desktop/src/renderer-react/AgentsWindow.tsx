@@ -20,6 +20,7 @@ import { Card } from "@astryxdesign/core/Card"
 import { Button } from "@astryxdesign/core/Button"
 import { Send, Square } from "lucide-react"
 import { notify } from "./store"
+import { buildThreadFromLive } from "./thread-persist"
 
 type BackendEvent = Parameters<Parameters<typeof window.api.backend.onEvent>[0]>[0]
 type PermissionRequest = Parameters<Parameters<typeof window.api.backend.onPermissionRequest>[0]>[0]
@@ -27,7 +28,7 @@ type Thread = Awaited<ReturnType<typeof window.api.conversations.get>>
 type Summary = Awaited<ReturnType<typeof window.api.conversations.summaries>>[number]
 
 type LogEntry = { kind: "text" | "thought" | "error" | "phase" | "plan" | "tool" | "usage"; content: string }
-type LiveMsg = { role: "user" | "assistant"; logs: LogEntry[] }
+type LiveMsg = { role: "user" | "assistant"; logs: LogEntry[]; id?: string; createdAt?: number }
 
 function Markdown({ source }: { source: string }) {
   const html = useMemo(() => DOMPurify.sanitize(marked.parse(source, { async: false }) as string), [source])
@@ -80,6 +81,8 @@ export function AgentsWindow() {
   const [usage, setUsage] = useState<string>("")
   const [workspace, setWorkspace] = useState<string>("")
   const liveRef = useRef<LiveMsg[]>([])
+  const threadRef = useRef<Thread | null>(null)
+  const sessionRef = useRef<string>("")
   const runningRef = useRef(false)
   const queueRef = useRef<string[]>([])
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -115,6 +118,28 @@ export function AgentsWindow() {
     setLiveBoth(msgs)
   }, [])
 
+  // Persist the finished run into the shared conversation store so it
+  // appears in the sessions browser (same store the Solid UI uses).
+  const persistRun = useCallback(async () => {
+    if (!workspace) return
+    const built = buildThreadFromLive({
+      id: threadRef.current?.id ?? crypto.randomUUID(),
+      existing: threadRef.current,
+      workspace,
+      model: model || undefined,
+      sessionId: sessionRef.current || undefined,
+      messages: liveRef.current,
+      now: Date.now(),
+      createId: () => crypto.randomUUID(),
+    })
+    try {
+      const saved = await window.api.conversations.save(built)
+      threadRef.current = saved
+      setThread(saved)
+      void refreshSummaries()
+    } catch { /* best effort — transcript stays live in the window */ }
+  }, [workspace, model, refreshSummaries])
+
   const send = useCallback(async (prompt: string) => {
     if (!workspace) {
       notify({ kind: "error", title: "No workspace", body: "Add a project first — runs need a working directory." })
@@ -124,11 +149,13 @@ export function AgentsWindow() {
     setRunning(true)
     setLiveBoth([...liveRef.current, { role: "user", logs: [{ kind: "text", content: prompt }] }, { role: "assistant", logs: [] }])
     try {
-      await window.api.backend.run({ prompt, cwd: workspace, threadId: thread?.id, model: model || undefined, transport: "acp" })
+      await window.api.backend.run({ prompt, cwd: workspace, threadId: threadRef.current?.id, model: model || undefined, transport: "acp" })
     } catch (e) {
       appendLog({ kind: "error", content: e instanceof Error ? e.message : String(e) })
+    } finally {
+      await persistRun()
     }
-  }, [workspace, thread?.id, model, appendLog])
+  }, [workspace, model, appendLog, persistRun])
 
   // One event subscription for the window's lifetime.
   useEffect(() => {
@@ -145,7 +172,7 @@ export function AgentsWindow() {
         appendLog({ kind: "usage", content: u })
       } else if (type === "error") appendLog({ kind: "error", content: event.message ?? "run error" })
       else if (type === "end") {
-        if (event.sessionId) setSessionId(event.sessionId)
+        if (event.sessionId) { sessionRef.current = event.sessionId; setSessionId(event.sessionId) }
         runningRef.current = false
         setRunning(false)
         void refreshSummaries()
@@ -174,13 +201,17 @@ export function AgentsWindow() {
     const t = await window.api.conversations.get(id)
     if (t) {
       setThread(t)
+      threadRef.current = t
+      sessionRef.current = t.sessionId || ""
       if (t.workspace) setWorkspace(t.workspace)
-      setLiveBoth(t.messages.map((m) => ({ role: m.role, logs: m.logs.map((l) => ({ kind: l.kind, content: l.content })) })))
+      setLiveBoth(t.messages.map((m) => ({ role: m.role, id: m.id, createdAt: m.createdAt, logs: m.logs.map((l) => ({ kind: l.kind, content: l.content })) })))
     }
   }
 
   const newChat = () => {
     setThread(null)
+    threadRef.current = null
+    sessionRef.current = ""
     setLiveBoth([])
     setSessionId("")
     setUsage("")

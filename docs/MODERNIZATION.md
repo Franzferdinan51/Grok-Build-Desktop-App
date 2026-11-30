@@ -159,3 +159,17 @@ loads or calls a model.
   show a loaded marker and context size. The picker NEVER loads or
   unloads: the only LM Studio call is that GET. Verified: typecheck +
   typecheck:react OK, unit 259/259, build:react OK.
+
+- Phase 2 remainder — React runs persist into conversation threads
+  (2026-11-30): when a React Agents run finishes (success, error, or
+  cancel — the persist runs in the send path's finally), the window
+  saves the full transcript through the existing `conversations.save`
+  IPC into the same store the Solid UI uses, so the run appears in the
+  sessions browser with its messages. Pure builder
+  `renderer-react/thread-persist.ts` (+ tests; `test:unit` now also
+  covers `src/renderer-react/*.test.ts`): title from the first user
+  line, existing thread metadata/message ids preserved, card-only log
+  kinds (plan/tool/usage/phase) stored as text so nothing seen is
+  dropped. Verified: typecheck + typecheck:react OK, unit 262/262,
+  build:react OK. (Live end-to-end run through the GUI is the
+  coordinator's computer-use pass.)
