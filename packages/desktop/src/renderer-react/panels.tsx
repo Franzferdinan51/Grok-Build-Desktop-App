@@ -10,6 +10,7 @@ import { TextInput } from "@astryxdesign/core/TextInput"
 import { TextArea } from "@astryxdesign/core/TextArea"
 import { NumberInput } from "@astryxdesign/core/NumberInput"
 import { Switch } from "@astryxdesign/core/Switch"
+import { formatSeen, rendererTokenAfterSubmit, telegramPhaseLabel } from "./telegram"
 import { SECTIONS } from "./sections"
 import { notify, useShell, type SectionId, type ThemeMode } from "./store"
 export { BrowserPanel } from "./BrowserPanel"
@@ -490,7 +491,7 @@ export function SettingsPanel() {
         <Heading level={2}>Still in the classic view</Heading>
         <Text type="supporting">
           These settings have no safe read/write path in the React shell yet and remain in the classic (Solid) UI \u2014 listed
-          honestly rather than half-migrated: Telegram connect + token entry and chat approvals; provider key entry;
+          honestly rather than half-migrated: provider key entry;
           run defaults (transport, permission mode, allow/deny/tool lists); MoA presets; schedule creation;
           memory paths and embedding choice; host-control scripts. Nothing here is duplicated \u2014 one home per setting.
         </Text>
@@ -711,24 +712,33 @@ export function PlansPanel() {
 }
 
 /**
- * Agent (Telegram) section (Phase 4, item 6) — the old combined Agent
- * settings split into three honest cards, all fed by existing IPC:
- *  - Remote Agent: telegram:status (connection, bot identity, polling).
- *    hasToken is a boolean in the payload; the token itself is never
- *    exposed to the renderer and never displayed.
- *  - Automation: the agent-option fields the same status payload
- *    carries (auto-approve, mention gating, reactions, notifications).
- *  - Memory: memory:status for the long-term memory the remote agent
- *    recalls from (full detail lives in the Memory section).
- * Controls that need write IPC beyond status (connect/disconnect,
- * chat approvals) stay in the classic UI for now; the cards say so.
+ * Agent (Telegram) section — Phase 9 parity port of the classic
+ * Solid renderer's views/TelegramConnectionPanel.tsx (+ App.tsx
+ * wiring) to the React shell, on the SAME telegram IPC surface.
+ * Write ops ported: connect (token verified via getMe in main,
+ * stored only through OS credential encryption; the renderer input
+ * is a transient password field, cleared on submit via
+ * rendererTokenAfterSubmit, never persisted), reconnect,
+ * disconnect (pauses polling, encrypted token kept), forgetToken,
+ * approveChat, denyChat, revokeChat, setAutoApproveFirst and
+ * setAgentOptions. telegram.send and telegram.setAllowedChats exist
+ * in preload but the classic panel does not surface them, so — for
+ * parity, not new features — this panel does not either.
  */
 export function TelegramPanel() {
   const [tg, setTg] = useState<Awaited<ReturnType<typeof window.api.telegram.status>> | null>(null)
+  const [chats, setChats] = useState<Awaited<ReturnType<typeof window.api.telegram.chats>>>({ allowed: [], pending: [] })
   const [mem, setMem] = useState<Awaited<ReturnType<typeof window.api.memory.status>> | null>(null)
+  const [token, setToken] = useState("")
+  const [notice, setNotice] = useState("")
   const [error, setError] = useState<string | null>(null)
-  const refresh = useCallback(async () => {
-    try { setTg(await window.api.telegram.status()); setError(null) } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+
+  const refresh = useCallback(async (probe = false) => {
+    try {
+      setTg(await window.api.telegram.status(probe))
+      setChats(await window.api.telegram.chats())
+      setError(null)
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
     try { setMem(await window.api.memory.status()) } catch { setMem(null) }
   }, [])
   useEffect(() => {
@@ -736,51 +746,201 @@ export function TelegramPanel() {
     const off = window.api.telegram.onChange(() => { void refresh() })
     return off
   }, [refresh])
+
   const yn = (v: boolean | undefined) => (v === undefined ? "—" : v ? "yes" : "no")
+  const fail = (e: unknown) => setNotice(e instanceof Error ? e.message : String(e))
+
+  const connect = async () => {
+    setNotice("")
+    try {
+      const status = await window.api.telegram.connect(token)
+      setTg(status)
+      setToken(rendererTokenAfterSubmit())
+      await refresh()
+      setNotice(status.connected ? `Connected as @${status.username ?? "bot"}` : status.error ?? "Could not connect")
+    } catch (e) {
+      setToken(rendererTokenAfterSubmit())
+      fail(e)
+    }
+  }
+  const reconnect = async () => {
+    setNotice("")
+    try {
+      const status = await window.api.telegram.reconnect()
+      setTg(status)
+      await refresh()
+      setNotice(status.polling ? "Polling restarted" : status.error || "Reconnect finished")
+    } catch (e) { fail(e) }
+  }
+  const disconnect = async () => {
+    try {
+      await window.api.telegram.disconnect()
+      await refresh()
+      setNotice("Polling paused. Encrypted bot token is kept on disk for reconnect.")
+    } catch (e) { fail(e) }
+  }
+  const forget = async () => {
+    try {
+      await window.api.telegram.forgetToken()
+      setToken("")
+      setChats({ allowed: [], pending: [] })
+      await refresh()
+      setNotice("Bot token removed from disk. Paste it again to reconnect.")
+    } catch (e) { fail(e) }
+  }
+  const approve = async (id: string) => { try { await window.api.telegram.approveChat(id); await refresh(); setNotice(`${id} approved`) } catch (e) { fail(e) } }
+  const deny = async (id: string) => { try { await window.api.telegram.denyChat(id); await refresh(); setNotice(`${id} denied`) } catch (e) { fail(e) } }
+  const revoke = async (id: string) => { try { await window.api.telegram.revokeChat(id); await refresh(); setNotice(`${id} revoked`) } catch (e) { fail(e) } }
+  const autoApprove = async (enabled: boolean) => { try { await window.api.telegram.setAutoApproveFirst(enabled); await refresh() } catch (e) { fail(e) } }
+  const agentOptions = async (patch: { requireMention?: boolean; reactions?: boolean; notifications?: "important" | "all"; statusIndicator?: boolean }) => {
+    try { await window.api.telegram.setAgentOptions(patch); await refresh() } catch (e) { fail(e) }
+  }
+  const copy = (value: string) => { void navigator.clipboard.writeText(value); setNotice(`Copied ${value}`) }
+  const openBot = () => { if (tg?.username) void window.api.app.openExternal(`https://t.me/${tg.username}`) }
+  const openBotFather = () => { void window.api.app.openExternal("https://t.me/BotFather") }
+
+  const live = Boolean(tg?.connected && tg?.polling)
+  const hasToken = Boolean(tg?.hasToken)
+  const phaseVariant = live && !tg?.lastError ? "green" : tg?.error || tg?.lastError ? "red" : undefined
+
   return (
     <VStack gap={4} padding={6}>
       <HStack gap={3} align="center">
         <Heading level={1}>Agent — Telegram</Heading>
-        <Button label="Refresh" icon={<RefreshCw size={14} />} onClick={() => void refresh()} />
+        <Button label="Refresh" icon={<RefreshCw size={14} />} onClick={() => void refresh(tg ? !tg.polling : false)} />
       </HStack>
       {error ? <Text>Status probe failed — {error}</Text> : null}
-      <Card padding={4} variant={tg?.connected ? "green" : undefined}>
-        <VStack gap={2}>
-          <Heading level={2}>Remote Agent</Heading>
-          {tg === null && !error ? <Text>Probing…</Text> : tg ? (
-            <>
-              {routeRow("Connected", yn(tg.connected))}
-              {routeRow("Token saved", yn(tg.hasToken))}
-              {routeRow("Polling", yn(tg.polling))}
-              {tg.username ? routeRow("Bot", `@${tg.username}${tg.firstName ? ` (${tg.firstName})` : ""}`) : null}
-              {tg.lastPollAt ? routeRow("Last poll", new Date(tg.lastPollAt).toLocaleString()) : null}
-              {tg.lastError ?? tg.error ? routeRow("Last error", (tg.lastError ?? tg.error)!) : null}
-              {routeRow("Webhook cleared", yn(tg.webhookCleared))}
-              {routeRow("Command menu", yn(tg.commandMenuOk))}
-            </>
-          ) : null}
-          <Text type="supporting">Connect/disconnect and token entry stay in the classic UI's Agent tab (the token is a secret and this read-only split does not handle it).</Text>
-        </VStack>
+
+      <HStack gap={2}>
+        <Text weight={hasToken ? "semibold" : "normal"}>1. Bot token{hasToken ? " ✓" : ""}</Text>
+        <Text weight={live ? "semibold" : "normal"}>2. Polling{live ? " ✓" : ""}</Text>
+        <Text weight={chats.allowed.length ? "semibold" : "normal"}>3. Approve a chat{chats.allowed.length ? " ✓" : ""}</Text>
+      </HStack>
+
+      <Card padding={4} variant={phaseVariant}>
+        <Text weight="semibold">
+          {tg ? telegramPhaseLabel(tg) : "Probing…"}
+          {tg?.username ? ` · @${tg.username}` : ""}
+          {tg?.firstName ? ` · ${tg.firstName}` : ""}
+          {tg?.lastError && live ? ` · ${tg.lastError}` : ""}
+        </Text>
       </Card>
+
+      {tg && !hasToken ? (
+        <Card padding={4}>
+          <VStack gap={3}>
+            <Heading level={2}>Pair a dedicated BotFather bot</Heading>
+            <Text type="supporting">Create a bot with BotFather, then paste the token here. It is verified with getMe and stored only through OS credential encryption. The renderer forgets it after submit.</Text>
+            <HStack gap={2}>
+              <Button label="Open BotFather" variant="secondary" onClick={openBotFather} />
+            </HStack>
+            <label>
+              <Text weight="semibold">Bot token</Text>
+              <input
+                className="browser-input"
+                type="password"
+                value={token}
+                onInput={(event) => setToken(event.currentTarget.value)}
+                onKeyDown={(event) => { if (event.key === "Enter" && token.trim()) void connect() }}
+                placeholder="123456:ABC…"
+                autoComplete="off"
+                aria-label="Bot token"
+              />
+            </label>
+            <HStack gap={2}>
+              <Button label="Connect bot" variant="primary" isDisabled={!token.trim()} onClick={() => void connect()} />
+            </HStack>
+          </VStack>
+        </Card>
+      ) : null}
+
+      {tg && hasToken ? (
+        <VStack gap={2}>
+          <HStack gap={2}>
+            {!tg.polling ? <Button label="Reconnect" variant="primary" isDisabled={(tg.coolOffMs || 0) > 0} onClick={() => void reconnect()} /> : null}
+            {tg.username ? <Button label={`Open @${tg.username}`} variant="secondary" onClick={openBot} /> : null}
+            {tg.username ? <Button label="Copy bot link" variant="secondary" onClick={() => copy(`https://t.me/${tg.username}`)} /> : null}
+            <Button label="Pause polling" variant="secondary" onClick={() => void disconnect()} />
+            <Button label="Remove token" variant="secondary" onClick={() => void forget()} />
+          </HStack>
+          {!tg.polling ? <Text type="supporting">The encrypted token is still on disk. Reconnect starts long polling again without pasting the secret.</Text> : null}
+        </VStack>
+      ) : null}
+
+      {tg ? (
+        <Card padding={4}>
+          <VStack gap={3}>
+            <Heading level={2}>Pairing & agent channel</Heading>
+            <Switch label="Auto-approve the first incoming chat" value={Boolean(tg.autoApproveFirst)} onChange={(checked) => void autoApprove(checked)} />
+            <Text type="supporting">Off by default. Useful for a personal bot. Later chats still need explicit approval.</Text>
+            <Text type="supporting">Hermes/OpenClaw-style channel controls. Grok Build stays the only execution runtime.</Text>
+            <Switch label="Groups require @mention or reply" value={Boolean(tg.requireMention)} onChange={(checked) => void agentOptions({ requireMention: checked })} />
+            <Switch label="React 👀 / ✅ / ❌ while a task runs" value={tg.reactions !== false} onChange={(checked) => void agentOptions({ reactions: checked })} />
+            <Switch label="Quiet progress (notify only finals and approvals)" value={tg.notifications !== "all"} onChange={(checked) => void agentOptions({ notifications: checked ? "important" : "all" })} />
+            <Switch label="Show Online / Offline on the bot profile" value={tg.statusIndicator !== false} onChange={(checked) => void agentOptions({ statusIndicator: checked })} />
+            <Text type="supporting">Use /sethome in Telegram to deliver scheduled results to that chat{tg.homeChatId ? ` · home ${tg.homeChatId}` : ""}.</Text>
+          </VStack>
+        </Card>
+      ) : null}
+
+      {chats.pending.length ? (
+        <VStack gap={2}>
+          <Heading level={2}>Pairing requests</Heading>
+          {chats.pending.map((chat) => (
+            <Card key={chat.id} padding={3}>
+              <HStack gap={2} align="center">
+                <VStack gap={1}>
+                  <Text weight="semibold">{chat.label}</Text>
+                  <Text type="supporting">{chat.id}{chat.type ? ` · ${chat.type}` : ""} · {formatSeen(chat.lastSeenAt)}{chat.lastPreview ? ` · ${chat.lastPreview}` : ""}</Text>
+                </VStack>
+                <Button label="Approve" variant="primary" onClick={() => void approve(chat.id)} />
+                <Button label="Deny" variant="secondary" onClick={() => void deny(chat.id)} />
+                <Button label="Copy id" variant="secondary" onClick={() => copy(chat.id)} />
+              </HStack>
+            </Card>
+          ))}
+        </VStack>
+      ) : null}
+
+      <VStack gap={2}>
+        <Heading level={2}>Authorized chats</Heading>
+        {chats.allowed.length === 0 ? (
+          <Text type="supporting">No chats are authorized yet. Message the bot, then approve the pairing request.</Text>
+        ) : chats.allowed.map((chat) => (
+          <Card key={chat.id} padding={3}>
+            <HStack gap={2} align="center">
+              <VStack gap={1}>
+                <Text weight="semibold">{chat.label}</Text>
+                <Text type="supporting">{chat.id}{chat.type ? ` · ${chat.type}` : ""} · {formatSeen(chat.lastSeenAt)}{chat.lastPreview ? ` · ${chat.lastPreview}` : ""}</Text>
+              </VStack>
+              <Button label="Copy id" variant="secondary" onClick={() => copy(chat.id)} />
+              <Button label="Revoke" variant="secondary" onClick={() => void revoke(chat.id)} />
+            </HStack>
+          </Card>
+        ))}
+      </VStack>
+
       <Card padding={4}>
         <VStack gap={2}>
-          <Heading level={2}>Automation</Heading>
+          <Heading level={2}>Diagnostics</Heading>
           {tg ? (
             <>
-              {routeRow("Allowed chats", String(tg.allowedCount ?? "—"))}
-              {routeRow("Pending chats", String(tg.pendingCount ?? "—"))}
-              {routeRow("Auto-approve first chat", yn(tg.autoApproveFirst))}
-              {routeRow("Require mention in groups", yn(tg.requireMention))}
-              {routeRow("Reactions", yn(tg.reactions))}
-              {routeRow("Notifications", tg.notifications ?? "—")}
-              {routeRow("Status indicator", yn(tg.statusIndicator))}
-              {typeof tg.coolOffMs === "number" ? routeRow("Cool-off", `${tg.coolOffMs} ms`) : null}
-              {routeRow("Home chat set", tg.homeChatId ? "yes" : "no")}
+              {routeRow("Polling", tg.polling ? "Live long poll" : "Paused")}
+              {routeRow("Webhook", tg.webhookCleared ? "Cleared for local polling" : "Unknown")}
+              {routeRow("Command menu", tg.commandMenuOk ? "Registered" : "Not registered")}
+              {routeRow("Last poll", formatSeen(tg.lastPollAt))}
+              {routeRow("Last error", tg.lastError || tg.error || "None")}
+              {routeRow("Bot id", String(tg.botId || "—"))}
+              {routeRow("Allowed chats", String(tg.allowedCount ?? chats.allowed.length))}
+              {routeRow("Pending chats", String(tg.pendingCount ?? chats.pending.length))}
             </>
           ) : <Text>Probing…</Text>}
-          <Text type="supporting">Chat approvals and option toggles use existing telegram IPC in the classic UI; this card is the status split, not a second settings surface (no duplication).</Text>
         </VStack>
       </Card>
+
+      {notice ? <Text>{notice}</Text> : null}
+      <Text type="supporting">Do not reuse a bot token that another polling process is consuming. Unknown chats cannot run tasks until you approve them here.</Text>
+
       <Card padding={4}>
         <VStack gap={2}>
           <Heading level={2}>Memory</Heading>
