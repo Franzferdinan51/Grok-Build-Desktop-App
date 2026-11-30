@@ -1,0 +1,58 @@
+# Modernization program — Grok Build Desktop
+
+Started 2026-11-30 at Duckets' order ("do it all"), following the audit plan in
+`~/workspace/grok-build-desktop-modernization/PLAN.md` (Juno workspace).
+Branch: `modernization/react-acp`. Target CLI: **grok-local** (local-grok-cli),
+never upstream xAI `grok`.
+
+## Decisions (locked 2026-11-30)
+
+- Renderer migrates SolidJS → **React 19 + Astryx** (neutral theme, dark + light).
+- Telegram / MoA / Browser Agent stay first-class surfaces.
+- App name stays "Grok Build Desktop" for now.
+- macOS ships **unsigned** with a documented install path until signing
+  secrets (`MAC_CSC_LINK` / `MAC_CSC_KEY_PASSWORD`) are configured.
+- Offline-first: no xAI login, telemetry, or remote-fetch paths may be
+  (re)introduced. `model_selection` stays pinned by default.
+
+## Phase -1 — re-baseline (2026-11-30)
+
+### Single source of truth
+- Canonical checkout: `~/Projects/Grok-Build-Desktop-App` (fresh clone of
+  GitHub `main`, HEAD `39c900e`, v0.2.37).
+- Archived, not deleted: `~/Projects/Grok-Build-Desktop-App-work-archive-20261130`
+  (0.2.3) and `~/work/grok-build-desktop-archive-20261130` (0.2.37).
+
+### PR triage
+| PR | Disposition |
+|---|---|
+| #6 fix/acp-stability | merged (already) |
+| #5 feat/subagent-inspector-polish | merged (already) |
+| #3 feat/desktop-github-updater | merged (already) |
+| #4 release v0.2.38 | **closed** — release shipped off the branch 2026-08-18 (tag `v0.2.38` = `a01292f`); PR stayed unmerged over missing signing secrets; superseded by this program |
+| #2 fix/grok-plan-mode-compat (draft) | **closed** — superseded by #6; unique commit `402e670` (plan-mode contract test) |
+| #1 codex/release-v0.2.38 | **closed** — duplicate of #4; unique commit `812d491` |
+
+### Branch triage
+Deleted (remote): `Omarchy` (0 unique commits), `codex/release-v0.2.38`,
+`fix/grok-plan-mode-compat`, `fix/acp-stability`, `feat/subagent-inspector-polish`,
+`feat/desktop-github-updater` (all merged via PRs #3/#5/#6).
+Kept: `release/v0.2.38` (source of the CI packaging fixes `a01292f`, `d2727d4`,
+to be cherry-picked), `feature/port-minimax-zero-duckhive` (unmerged feature work).
+
+### CI diagnosis (Smoke run 32196022690, main, 2026-08-18)
+Install, typecheck, unit tests, smoke tests, and the Vite build **passed on
+both macOS and Windows**. The only failing steps were the electron-builder
+packaging steps ("Package macOS/Windows updater artifacts"). Root cause and
+fix are recorded in the Phase -1 commit that repairs `smoke.yml`.
+
+### CLI contract test
+`packages/desktop/scripts/cli-contract.mjs` (`pnpm test:contract`) — strict
+checks against the installed grok-local binary (`version --json`,
+`update --check --json`, `models`, `inspect --json`, `agent --help`); skips
+cleanly where grok-local is not installed (CI runners). Read-only; never
+loads or calls a model.
+
+## Phase log
+
+- Phase -1: in progress (this file).

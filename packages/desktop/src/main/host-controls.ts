@@ -5,11 +5,12 @@ import { getStore } from "./store"
 
 const execFileAsync = promisify(execFile)
 
-// Host browser and computer-use control helpers. The defaults match the
-// openclaw/peekaboo scripts shipped in this developer's workspace; users on
-// other machines can override them via the host settings without editing code.
-const DEFAULT_BROWSER_CONTROL = "/Users/duckets/.openclaw/workspace/tools/browser-control.sh"
-const DEFAULT_DESKTOP_CONTROL = "/Users/duckets/.openclaw/workspace/tools/desktop-control.sh"
+// Host browser and computer-use control helpers. No machine-specific default
+// paths ship in code: configure the helper scripts in Settings -> Agent ->
+// Host control scripts (empty = unavailable, handled by invoke()). Portable
+// discovery for the agent prompt lives in host-control-paths.ts.
+const DEFAULT_BROWSER_CONTROL = ""
+const DEFAULT_DESKTOP_CONTROL = ""
 
 function hostConfig(): { browser?: string; desktop?: string; disabled?: boolean } {
   return getStore().get("host") || {}
