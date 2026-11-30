@@ -144,7 +144,7 @@ Grok Build remains the sole coding-agent runtime: the desktop app handles presen
 
 - Node.js 20+
 - pnpm 9+
-- Grok Build CLI
+- **grok-local** CLI (the maintained local fork — https://github.com/Franzferdinan51/local-grok-cli). The desktop targets grok-local only; do NOT install upstream xAI `grok`.
 - Optional: Hermes Agent for OpenAI Codex subscription OAuth
 - Optional: MiniMax `mmx` CLI for MiniMax OAuth
 
@@ -152,10 +152,15 @@ Grok Build remains the sole coding-agent runtime: the desktop app handles presen
 git clone https://github.com/Franzferdinan51/Grok-Build-Desktop-App.git
 cd Grok-Build-Desktop-App
 pnpm install
-curl -fsSL https://x.ai/cli/install.sh | bash
-grok --version
+# grok-local must already be installed (see local-grok-cli); verify it:
+grok-local --version   # expect 0.7.0+, base grok-build 1.0.45
 pnpm dev
 ```
+
+The React renderer is selected with `GROK_DESKTOP_UI=react` (the Solid
+renderer remains the default until the React parity gate in
+`docs/MODERNIZATION.md` clears). macOS builds are unsigned — on first open,
+right-click the app → Open, or run `xattr -dr com.apple.quarantine` on it.
 
 If `grok` is not available on the GUI application's `PATH`, set `GROK_BUILD_PATH` or choose the binary in **Settings → Grok Build CLI backend**.
 
@@ -170,7 +175,7 @@ Output is written to `packages/desktop/dist`.
 ## First-run setup
 
 1. Open **Settings** and confirm the Grok Build CLI status is ready.
-2. Sign in with xAI, or configure another model provider.
+2. No xAI sign-in is needed for local models: grok-local runs offline-first against LM Studio / your configured providers. Optionally configure another provider.
 3. For OpenAI Codex, install Hermes, choose **Sign in with OpenAI**, and finish the browser flow. The usable Codex models are imported automatically.
 4. For MiniMax, install `mmx`, choose **Sign in with MiniMax**, and finish device authorization.
 5. Choose **Agent (no project)** for persistent general-purpose work, **Scratch** for temporary isolated work, or **Open project** for an existing codebase.
@@ -273,7 +278,7 @@ Advanced settings also expose an opt-in authenticated ACP transport (`grok agent
 
 The app expects the maintained backend fork because several third-party Responses-compatible providers emit harmless extension control frames such as `response.metadata`. The fork ignores those non-content frames while retaining xAI upstream behavior.
 
-Managed provider entries are written only inside the marked **GROK BUILD DESKTOP MANAGED PROVIDERS** block in `~/.grok/config.toml`; hand-written configuration outside that block is preserved.
+Managed provider entries are written only inside the marked **GROK BUILD DESKTOP MANAGED PROVIDERS** block in `~/.grok-local/config.toml`; hand-written configuration outside that block is preserved.
 
 To sync the maintained Grok Build fork with xAI upstream:
 

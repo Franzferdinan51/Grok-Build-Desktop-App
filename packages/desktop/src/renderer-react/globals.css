@@ -192,7 +192,9 @@
   .terminal-xterm { flex: 1; min-height: 0; padding: 6px; }
   .log-details { opacity: 0.85; }
   .md pre { overflow-x: auto; }
+  @media (max-width: 1100px) { .agents-grid { grid-template-columns: 200px 1fr 180px; } }
   @media (max-width: 900px) { .agents-inspector { display: none; } .agents-grid { grid-template-columns: 200px 1fr; } }
+  :focus-visible { outline: 2px solid var(--color-border-focus, #8da6ff); outline-offset: 1px; }
   @media (max-width: 760px) {
     .sidebar { display: none; }
     .shell { grid-template-columns: auto 1fr; grid-template-areas: "rail main" "rail status"; }
