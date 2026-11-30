@@ -354,6 +354,29 @@ export function HealthPanel() {
 export function SettingsPanel() {
   const themeMode = useShell((s) => s.themeMode)
   const setThemeMode = useShell((s) => s.setThemeMode)
+  const [backend, setBackend] = useState<Awaited<ReturnType<typeof window.api.backend.status>> | null>(null)
+  const [update, setUpdate] = useState<Awaited<ReturnType<typeof window.api.backend.checkUpdate>> | null>(null)
+  const [providers, setProviders] = useState<Awaited<ReturnType<typeof window.api.providerSecrets.list>> | null>(null)
+  const [studio, setStudio] = useState<Awaited<ReturnType<typeof window.api.localStudio.status>> | null>(null)
+  const [appVersion, setAppVersion] = useState<string | null>(null)
+
+  useEffect(() => {
+    let live = true
+    window.api.backend.status().then((v) => { if (live) setBackend(v) }).catch(() => {})
+    window.api.backend.checkUpdate().then((v) => { if (live) setUpdate(v) }).catch(() => {})
+    window.api.providerSecrets.list().then((v) => { if (live) setProviders(v) }).catch(() => { if (live) setProviders([]) })
+    window.api.localStudio.status().then((v) => { if (live) setStudio(v) }).catch(() => {})
+    window.api.app.getVersion().then((v) => { if (live) setAppVersion(v) }).catch(() => {})
+    return () => { live = false }
+  }, [])
+
+  const kv = (label: string, value: string) => (
+    <HStack key={label} gap={2}>
+      <Text weight="semibold">{label}</Text>
+      <Text>{value}</Text>
+    </HStack>
+  )
+
   return (
     <VStack gap={5} padding={6}>
       <Heading level={1}>Settings</Heading>
@@ -366,7 +389,44 @@ export function SettingsPanel() {
           ))}
         </HStack>
       </VStack>
+      <VStack gap={2}>
+        <Heading level={2}>grok-local CLI</Heading>
+        {backend === null ? <Text>Probing\u2026</Text> : (
+          <>
+            {kv("Binary", backend.command)}
+            {kv("Version", backend.version ?? "\u2014")}
+            {kv("Available", backend.available ? "yes" : `no \u2014 ${backend.error ?? ""}`)}
+          </>
+        )}
+        {update ? kv("Fork update", update.updateAvailable ? `${update.currentVersion} \u2192 ${update.latestVersion} available` : `up to date (${update.currentVersion})`) : null}
+        <Text type="supporting">Display only. The binary is resolved grok-local-first (GROK_LOCAL_PATH, then ~/.local/bin, then PATH); changing the override stays a classic-view / environment action in this phase. The fork updater is grok-local update --check \u2014 never the upstream xAI installer.</Text>
+      </VStack>
+      <VStack gap={2}>
+        <Heading level={2}>Providers & endpoints (read-only)</Heading>
+        {providers === null ? <Text>Loading\u2026</Text> : providers.length === 0 ? <Text type="supporting">No providers configured.</Text> :
+          providers.map((pr) => (
+            <Card key={pr.id} padding={3}>
+              <Text weight="semibold">{pr.label}</Text>{" "}
+              <Text type="supporting">{pr.baseUrl}{pr.modelId ? ` \u00b7 ${pr.modelId}` : ""} \u00b7 key {pr.configured ? "saved" : "not saved"}</Text>
+            </Card>
+          ))}
+        <Text type="supporting">Endpoints and model ids only \u2014 secret values are never returned to the renderer (the list IPC carries a configured boolean, not the key). Entering or replacing a key stays in the classic view; no new secret handling was added.</Text>
+        {studio ? kv("LM Studio", `${studio.lmStudio.baseUrl} \u00b7 ${studio.lmStudio.loaded} loaded / ${studio.lmStudio.total} models`) : null}
+      </VStack>
+      <VStack gap={2}>
+        <Heading level={2}>App</Heading>
+        {kv("Desktop version", appVersion ?? "\u2014")}
+      </VStack>
       <HealthPanel />
+      <VStack gap={2}>
+        <Heading level={2}>Still in the classic view</Heading>
+        <Text type="supporting">
+          These settings have no safe read/write path in the React shell yet and remain in the classic (Solid) UI \u2014 listed
+          honestly rather than half-migrated: Telegram connect + token entry and chat approvals; provider key entry;
+          run defaults (transport, permission mode, allow/deny/tool lists); MoA presets; schedule creation;
+          memory paths and embedding choice; host-control scripts. Nothing here is duplicated \u2014 one home per setting.
+        </Text>
+      </VStack>
     </VStack>
   )
 }
