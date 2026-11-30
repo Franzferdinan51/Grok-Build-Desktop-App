@@ -1,7 +1,9 @@
 /**
  * SystemOne/D1 status for the desktop UI.
  *
- * Read-only. Sources:
+ * This reader stays read-only; the pin write path lives in
+ * systemone-config.ts (setSystemOnePins, IPC systemone:set-pins).
+ * Sources:
  *   - ~/.grok-local/config.toml [systemone] — thinking, model_selection, shim_port
  *   - SystemOne shim http://127.0.0.1:<port>/healthz — liveness
  *   - ~/.grok-local/systemone-last-route.json — last decision evidence, if present

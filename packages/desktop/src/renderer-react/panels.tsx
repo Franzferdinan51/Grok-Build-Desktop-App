@@ -528,15 +528,22 @@ function routeRow(label: string, value: string) {
   )
 }
 
+const THINKING_LEVELS = ["off", "low", "medium", "high", "xhigh", "ultra", "auto"] as const
+
 /**
- * SystemOne / D1 panel (Phase 4, item 1). Read-only by design: the pins
- * live in ~/.grok-local/config.toml [systemone] and this panel never
- * writes them — model_selection stays pinned unless Duckets edits the
- * config himself. Data is the existing systemone:status IPC only.
+ * SystemOne / D1 panel (Phase 4, item 1; pin write path Phase 9, item 5).
+ * The pins live in ~/.grok-local/config.toml [systemone]. Status comes from
+ * systemone:status; the Pins card writes through systemone:set-pins, which
+ * only rewrites those two values in the config file — it never calls the
+ * shim or a model, and setting model_selection to auto never loads or
+ * unloads anything by itself. model_selection stays "pinned" by default;
+ * this panel only writes a value when Duckets clicks one.
  */
 export function RuntimePanel() {
   const [status, setStatus] = useState<Awaited<ReturnType<typeof window.api.systemone.status>> | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [pinBusy, setPinBusy] = useState(false)
+  const [pinError, setPinError] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
     try {
@@ -547,6 +554,21 @@ export function RuntimePanel() {
     }
   }, [])
   useEffect(() => { void refresh() }, [refresh])
+
+  const savePin = useCallback(async (patch: Parameters<typeof window.api.systemone.setPins>[0]) => {
+    setPinBusy(true)
+    setPinError(null)
+    try {
+      await window.api.systemone.setPins(patch)
+      // Re-fetch so the panel shows the values actually persisted on disk.
+      setStatus(await window.api.systemone.status())
+    } catch (e) {
+      setPinError(e instanceof Error ? e.message : String(e))
+      notify({ kind: "error", title: "Pin save failed", body: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setPinBusy(false)
+    }
+  }, [])
 
   const route = (status?.lastDecision ?? null) as LastRoute | null
 
@@ -578,14 +600,40 @@ export function RuntimePanel() {
           </Card>
           <Card padding={4}>
             <VStack gap={2}>
-              <Heading level={2}>Pins (read-only)</Heading>
+              <Heading level={2}>Pins</Heading>
               {routeRow("model_selection", status.modelSelection)}
+              <HStack gap={2}>
+                {(["pinned", "auto"] as const).map((mode) => (
+                  <Button
+                    key={mode}
+                    label={mode}
+                    variant={status.modelSelection === mode ? "primary" : "secondary"}
+                    aria-pressed={status.modelSelection === mode}
+                    isDisabled={pinBusy || status.modelSelection === mode}
+                    onClick={() => void savePin({ modelSelection: mode })}
+                  />
+                ))}
+              </HStack>
               {routeRow("thinking", status.thinking)}
+              <HStack gap={2}>
+                {THINKING_LEVELS.map((level) => (
+                  <Button
+                    key={level}
+                    label={level}
+                    variant={status.thinking === level ? "primary" : "secondary"}
+                    aria-pressed={status.thinking === level}
+                    isDisabled={pinBusy || status.thinking === level}
+                    onClick={() => void savePin({ thinking: level })}
+                  />
+                ))}
+              </HStack>
+              {pinError ? <Text>Pin save failed — {pinError}</Text> : null}
               <Text type="supporting">
-                Pins are read from ~/.grok-local/config.toml [systemone] and shown read-only. To change them, edit that file
-                (model_selection = "pinned" | "auto"; thinking = "auto" or a level) and restart grok-local. There is no write
-                path from this UI on purpose: model_selection stays pinned by default and auto is advisory only — it never
-                loads or unloads models.
+                Pinned = the app uses the model you picked. Auto = SystemOne chooses the model per task.
+                Thinking: auto lets SystemOne route the reasoning effort per task; any other level pins it.
+                Saving writes only these two values in ~/.grok-local/config.toml [systemone] and takes effect on the
+                next grok-local run/session — a running session keeps its current pins. It is a config write only:
+                switching model_selection to auto never loads or unloads a model by itself.
               </Text>
             </VStack>
           </Card>

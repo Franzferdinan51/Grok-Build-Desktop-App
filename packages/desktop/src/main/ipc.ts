@@ -26,6 +26,7 @@ import { isRendererForbiddenStoreKey } from "./store-guard"
 import { normalizeDesktopNotification } from "./desktop-notifications"
 import { permissionResponse, type GrokAcpPermissionOption, type GrokAcpPermissionResponse } from "./grok-acp"
 import { systemOneStatus } from "./systemone-status"
+import { setSystemOnePins, type SystemOnePinsPatch } from "./systemone-config"
 import { PtyService } from "./pty-service"
 import { WorkspaceWatcher } from "./workspace-watcher"
 import { execFile } from "child_process"
@@ -69,6 +70,11 @@ export function registerIpcHandlers(deps: Deps): void {
   ipcMain.handle("quick-entry:close", (event) => BrowserWindow.fromWebContents(event.sender)?.hide())
   ipcMain.handle("backend:status", () => deps.backend().status())
   ipcMain.handle("systemone:status", () => systemOneStatus())
+  // Config write only: persists thinking / model_selection in
+  // ~/.grok-local/config.toml [systemone]. Validation lives in
+  // setSystemOnePins; takes effect on the next grok-local run/session.
+  // Never calls the shim or any model, never loads/unloads anything.
+  ipcMain.handle("systemone:set-pins", (_event, patch: SystemOnePinsPatch) => setSystemOnePins(patch ?? {}))
   ipcMain.handle("backend:models", () => deps.backend().models())
   ipcMain.handle("backend:cancel", (_event, runId?: string) => deps.backend().cancel(typeof runId === "string" ? runId : undefined))
   ipcMain.handle("backend:permission-response", (event, requestId: string, response: unknown) => {
