@@ -353,3 +353,11 @@ Status: QUEUED (Phases 2-remainder merged, 3-6 still ahead of it).
   editing, schedule edit form, per-hunk diff review, multi-tab terminal,
   SystemOne pin write path, shiki/KaTeX/Mermaid. Default stays Solid until
   that list clears or Duckets orders the flip.
+- Phase 5 packaging VERIFIED 2026-11-30: first package:mac run failed at
+  codesign (local run auto-discovered the Apple Development identity;
+  codesigning over SSH hits the keychain ACL wall — known fleet issue).
+  Re-run with CSC_IDENTITY_AUTO_DISCOVERY=false + GROK_DESKTOP_REQUIRE_SIGNING=0
+  SUCCEEDED: dist/Grok Build Desktop-0.2.37-mac.dmg + .zip + latest-mac.yml.
+  app.asar.unpacked contains node-pty pty.node + spawn-helper (rwxr-xr-x) —
+  the packaged terminal can spawn. Local package builds must always use the
+  unsigned env; signing stays a CI-with-secrets concern.
