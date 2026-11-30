@@ -132,6 +132,26 @@
     cursor: pointer;
     font-size: 14px;
   }
+  .agents-grid { display: grid; grid-template-columns: 230px 1fr 210px; height: 100%; }
+  .agents-sessions { padding: 12px; overflow-y: auto; background: var(--color-background-surface, #101218); }
+  .agents-main { display: flex; flex-direction: column; min-width: 0; }
+  .agents-scroll { flex: 1; overflow-y: auto; position: relative; }
+  .agents-inspector { padding: 12px; overflow-y: auto; background: var(--color-background-surface, #101218); }
+  .agents-inspector span, .agents-inspector p { overflow-wrap: break-word !important; word-break: normal !important; }
+  .agents-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; pointer-events: none; }
+  .composer { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; background: var(--color-background-surface, #101218); }
+  .composer-input { width: 100%; box-sizing: border-box; border-radius: 8px; padding: 8px; background: transparent; color: inherit; border: 1px solid var(--color-background-muted, #2a2f3d); font: inherit; resize: vertical; }
+  .composer-select { background: transparent; color: inherit; border-radius: 6px; padding: 4px; }
+  .mention-list { display: flex; flex-direction: column; border: 1px solid var(--color-background-muted, #2a2f3d); border-radius: 8px; overflow: hidden; }
+  .mention-item { text-align: left; border: none; background: transparent; color: inherit; padding: 6px 8px; cursor: pointer; }
+  .mention-item-active, .mention-item:hover { background: var(--color-background-muted, #1d2230); }
+  .attach-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .attach-chip { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--color-background-muted, #2a2f3d); border-radius: 6px; padding: 2px 6px; }
+  .attach-chip img { object-fit: cover; border-radius: 3px; }
+  .attach-chip button { border: none; background: transparent; color: inherit; cursor: pointer; }
+  .log-details { opacity: 0.85; }
+  .md pre { overflow-x: auto; }
+  @media (max-width: 900px) { .agents-inspector { display: none; } .agents-grid { grid-template-columns: 200px 1fr; } }
   @media (max-width: 760px) {
     .sidebar { display: none; }
     .shell { grid-template-columns: auto 1fr; grid-template-areas: "rail main" "rail status"; }

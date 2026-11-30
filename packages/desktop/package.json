@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Grok Build Desktop App \u2014 local-first AI coding with Grok CLI",
+  "description": "Grok Build Desktop App — local-first AI coding with Grok CLI",
   "homepage": "https://github.com/Franzferdinan51/Grok-Build-Desktop-App",
   "author": {
     "name": "Grok Build Desktop",
@@ -15,7 +15,7 @@
     "test:smoke": "node --experimental-strip-types scripts/smoke.mjs",
     "test:worktree-ui": "node scripts/worktree-ui-smoke.mjs",
     "test:contract": "node scripts/cli-contract.mjs",
-    "test:unit": "node --test --experimental-strip-types src/main/*.test.ts src/renderer/*.test.ts src/main/telegram/*.test.ts",
+    "test:unit": "node --test --experimental-strip-types src/main/*.test.ts src/renderer/*.test.ts src/renderer-react/*.test.ts src/main/telegram/*.test.ts",
     "predev": "node scripts/predev.js",
     "dev": "electron-vite dev",
     "prebuild": "node scripts/prebuild.js",
@@ -39,6 +39,7 @@
     "@solid-primitives/storage": "^4.2.1",
     "@solidjs/router": "^0.15.4",
     "@stylexjs/stylex": "^0.19.2",
+    "@tanstack/react-virtual": "^3.14.31",
     "dompurify": "^3.4.12",
     "electron-context-menu": "^4.1.2",
     "electron-log": "^5.3.0",
@@ -56,6 +57,7 @@
   "devDependencies": {
     "@astryxdesign/cli": "^0.7.17",
     "@playwright/test": "^1.61.1",
+    "@types/dompurify": "^3.2.0",
     "@types/node": "^22.10.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

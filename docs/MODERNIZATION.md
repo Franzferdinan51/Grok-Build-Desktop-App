@@ -109,3 +109,123 @@ loads or calls a model.
   Deferred with reason: main-process fs watcher + push status events move
   to Phase 3, where the file tree/git invalidation actually consumes them;
   the renderer status hub covers Phase 1's status-bar requirement.
+
+- Phase 2 Agents Window: FIRST SLICE DONE 2026-11-30 on branch
+  modernization/phase2-agents (stacked on phase1-shell). Sessions browser
+  (conversations.summaries/get), virtualised transcript (@tanstack/react-
+  virtual), structured cards for plan / tool-update / usage / phase /
+  error ACP events, thought blocks collapsed, markdown via marked +
+  DOMPurify, inline permission cards wired to backend.respondPermission,
+  composer with model picker (backend.models catalog) + prompt queue that
+  drains on run end, context inspector (workspace/session/model/usage/
+  state). Verified on the Mac: typecheck:react OK, build:react OK, unit
+  254/254, real launch with GROK_DESKTOP_UI=react, no render errors.
+  REMAINING Phase 2 work (not claimed): main-process concurrent runs
+  (backend still admits one active run; the queue is the honest bridge),
+  persisting React-originated runs back into conversation threads,
+  shiki/KaTeX/Mermaid rendering, @-file mentions + image paste in the
+  composer, LM Studio loaded-state in the model picker, and deleting the
+  Solid chat (only at full parity).
+
+- Vision/computer-use retro-verification (2026-11-30, Duckets' standing
+  requirement): launched the built React app on the Mac, drove it with
+  computer use and read screenshots with vision. VERIFIED WORKING: shell
+  layout (rail/sidebar/status bar), Agents sessions list + session switching,
+  transcript rendering (markdown, collapsed Thinking blocks), Cmd+K palette,
+  Settings + Health panel, light theme (legible, correct), Runs list.
+  DEFECTS FOUND + FIXED same run: (1) LM Studio health/status probed the
+  Local Studio *controller* at :8080 and reported Problem — LM Studio is
+  :1234; snapshot now carries a real lmStudio probe (/api/v0/models,
+  loaded/total counts), Health + StatusBar read it, controller row labelled
+  honestly. (2) Context inspector broke words mid-word (Qw/enTest,
+  prime-/splash) — break-word CSS for the inspector. (3) Session msg counts
+  wrapped mid-token — nowrap. (4) Transcript empty state was one faint hint
+  line — centred empty state. (5) Runs rows showed raw prompt scaffolding
+  (## Safe host actions…) — titles cleaned to the first user line.
+  NOTED for Phase 4: theme picker is three full-width bars; should be a
+  segmented control. Computer session ended explicitly per discipline;
+  visual re-check of these fixes happens in the next GUI session.
+
+- Phase 2 remainder — LM Studio loaded-state in the model picker
+  (2026-11-30, branch modernization/phase2-agents): backend `models()`
+  now merges a READ-ONLY `GET http://127.0.0.1:1234/api/v0/models` into
+  the catalog as `details[]` (new pure module `main/lmstudio-models.ts`:
+  parse + merge + tests). A catalog entry is treated as LM Studio-backed
+  when its grok-local `[model.<id>]` table points at 127.0.0.1:1234
+  (aliases resolve through the table's `model` id) or its id matches an
+  LM Studio id directly. Each detail carries `loaded` (only when LM
+  Studio answered — never guessed) and effective context (loaded
+  context when loaded, else max/config). React composer select labels
+  show a loaded marker and context size. The picker NEVER loads or
+  unloads: the only LM Studio call is that GET. Verified: typecheck +
+  typecheck:react OK, unit 259/259, build:react OK.
+
+- Phase 2 remainder — React runs persist into conversation threads
+  (2026-11-30): when a React Agents run finishes (success, error, or
+  cancel — the persist runs in the send path's finally), the window
+  saves the full transcript through the existing `conversations.save`
+  IPC into the same store the Solid UI uses, so the run appears in the
+  sessions browser with its messages. Pure builder
+  `renderer-react/thread-persist.ts` (+ tests; `test:unit` now also
+  covers `src/renderer-react/*.test.ts`): title from the first user
+  line, existing thread metadata/message ids preserved, card-only log
+  kinds (plan/tool/usage/phase) stored as text so nothing seen is
+  dropped. Verified: typecheck + typecheck:react OK, unit 262/262,
+  build:react OK. (Live end-to-end run through the GUI is the
+  coordinator's computer-use pass.)
+
+- Phase 2 remainder — concurrent runs in main (2026-11-30): the
+  backend's singleton run fields (current process, MoA/ACP abort
+  controllers, cancel flag, active-run snapshot) are now per-run
+  `RunExecutionState` entries in a `RunRegistry` (new pure module
+  `main/run-registry.ts` + tests proving two simultaneous runs and
+  independent per-run cancel). `reserveRun` admits concurrent runs;
+  `cancel(runId)` cancels one run, the legacy no-arg `cancel()` cancels
+  all (Solid UI / Telegram semantics unchanged); `activeRunSnapshot()`
+  keeps its legacy shape (oldest active run) and accepts an optional
+  runId. IPC `backend:run` events are now stamped with their runId,
+  `backend:cancel` / `backend:active-run` accept an optional runId via
+  preload, and the React Stop button cancels its own run by id.
+  Callers that want singleton behaviour still get it: scheduled tasks
+  and the Telegram handler check `isRunning()` before reserving.
+  Verified: typecheck + typecheck:react OK, unit 264/264, build:react
+  OK. LEFT (documented, not hidden): (1) the crash-recovery journal
+  (`activeRunJournal`) is still single-slot — with concurrent IPC runs
+  it tracks the most recently started run only; the runs list itself
+  records every run. (2) The React window still presents a single
+  transcript, so its composer queue stays; multi-transcript switching
+  is renderer work for a later slice. (3) Live dual-run verification
+  through the GUI belongs to the coordinator's computer-use pass.
+
+- Phase 2 remainder — composer @-mentions + image paste (2026-11-30):
+  typing `@` in the React composer opens a workspace-file picker fed by
+  the existing `workspace:files` IPC (cached per workspace), filtered
+  by the partial path; arrows + Enter/Tab or click inserts `@path `
+  (pure logic in `renderer-react/composer-mentions.ts` + tests).
+  Image paste is captured into attachment chips with thumbnails — and
+  is HONESTLY not sent: grok-local's ACP prompt is text-only
+  (`promptParamsForMode` sends a single text part and the initialize
+  handshake advertises no image capability), so chips are labelled
+  "not sent", a note under the composer says images are held locally
+  only, and submitting with attachments raises a toast saying the run
+  is text-only. No fake image support. Verified: typecheck +
+  typecheck:react OK, unit 268/268, build:react OK.
+
+- Phase 2 remainder: COMPLETE on branch modernization/phase2-agents
+  (items: LM Studio loaded-state picker, React run persistence,
+  concurrent main-process runs, composer mentions + honest image
+  paste). Remaining Phase 2 work overall: shiki/KaTeX/Mermaid
+  rendering, multi-transcript concurrent-run UI in React, single-slot
+  recovery journal for concurrent runs, deleting the Solid chat at
+  full parity.
+
+## Phase 7 — final research pass (added by Duckets, 2026-11-30 16:07 ET)
+
+Runs ONLY after Phases 0-6 are finished and verified. Online research for:
+(1) features that could be added, (2) enhancements to what was built,
+(3) anything else that needs doing — gaps, upstream Grok Build moves since
+2026-11-30, competitor AI-IDE developments, grok-local CLI changes.
+Deliverable: a written research report with sources, recommendations ranked
+by impact vs effort, and a proposed next-phase backlog. RESEARCH AND
+RECOMMENDATIONS ONLY — do not build Phase 7 items without Duckets' go.
+Status: QUEUED (Phases 2-remainder merged, 3-6 still ahead of it).

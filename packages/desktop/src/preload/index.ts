@@ -1,7 +1,8 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron"
 
 export type BackendStatus = { available: boolean; command: string; version?: string; error?: string }
-export type GrokBuildModelCatalog = { defaultModel?: string; models: string[] }
+export type GrokBuildModelInfo = { id: string; loaded?: boolean; contextLength?: number; maxContextLength?: number; engine?: "lmstudio" }
+export type GrokBuildModelCatalog = { defaultModel?: string; models: string[]; details?: GrokBuildModelInfo[] }
 export type GrokBuildUpdateStatus = { currentVersion: string; latestVersion: string; updateAvailable: boolean; channel: "stable" | "alpha"; error?: string | null }
 export type DesktopUpdatePhase = "idle" | "checking" | "available" | "downloading" | "ready" | "up-to-date" | "unsupported" | "error"
 export type DesktopUpdateState = { phase: DesktopUpdatePhase; currentVersion: string; availableVersion?: string; releaseName?: string; releaseNotes?: string; percent?: number; transferred?: number; total?: number; bytesPerSecond?: number; checkedAt?: number; error?: string }
@@ -17,7 +18,7 @@ export type OAuthProviderStatus = {
   detail: string
 }
 export type OAuthStatusSnapshot = { providers: OAuthProviderStatus[] }
-export type BackendEvent = { type: string; data?: string; message?: string; phase?: "starting" | "advising" | "executing" | "recovering" | "completed" | "failed" | "cancelled"; sessionId?: string; usage?: unknown; [key: string]: unknown }
+export type BackendEvent = { type: string; runId?: string; data?: string; message?: string; phase?: "starting" | "advising" | "executing" | "recovering" | "completed" | "failed" | "cancelled"; sessionId?: string; usage?: unknown; [key: string]: unknown }
 export type BackendPermissionOption = { optionId?: string; name?: string; kind?: string; description?: string }
 export type BackendPermissionRequest = { requestId: string; runId: string; options: BackendPermissionOption[]; toolCall?: unknown; title?: string }
 export type ActiveRunSnapshot = { runId?: string; threadId?: string; cwd: string; prompt: string; startedAt: number; sessionId?: string; phase?: BackendEvent["phase"]; events: BackendEvent[] }
@@ -56,7 +57,7 @@ export type TelegramChat = {
 }
 export type ProjectSnapshot = { id: string; name: string; path: string; addedAt: number; isGit: boolean; branch?: string; changedFiles: number; diffStat?: string }
 export type GrokRunRecord = { id: string; threadId?: string; cwd: string; prompt: string; model?: string; startedAt: number; finishedAt?: number; status: "running" | "completed" | "failed" | "cancelled" | "interrupted"; grokSessionId?: string; error?: string; latencyMs?: number; tokensIn?: number; tokensOut?: number; costUsd?: number; advisorCount?: number; advisorFailures?: number; errorClass?: string; eventTail?: { type: string; data?: string; message?: string; phase?: string; sessionId?: string }[] }
-export type LocalStudioSnapshot = { configured: boolean; reachable: boolean; baseUrl: string; health?: unknown; status?: unknown; gpus?: unknown; error?: string }
+export type LocalStudioSnapshot = { configured: boolean; reachable: boolean; baseUrl: string; lmStudio: { reachable: boolean; baseUrl: string; loaded: number; total: number }; health?: unknown; status?: unknown; gpus?: unknown; error?: string }
 export type HostControlResult = { ok: boolean; backend: string; action: string; observed?: unknown; error?: string | null; permission_required?: boolean; missing_permissions?: unknown[] }
 export type GrokSkill = { name: string; description: string; path: string; scope: "project" | "user" | "compatible" }
 export type GrokWorkflow = { name: string; description: string; path: string; scope: "project" | "user" }
@@ -79,9 +80,9 @@ export type ElectronAPI = {
     status: () => Promise<BackendStatus>
     models: () => Promise<GrokBuildModelCatalog>
     run: (input: { prompt: string; cwd: string; threadId?: string; model?: string; thinking?: boolean; autoApprove?: boolean; continueSession?: boolean; resume?: string; resumeFallbackPrompt?: string; bestOfN?: number; selfVerify?: boolean; maxTurns?: number; disableWebSearch?: boolean; subagents?: boolean; agent?: string; agents?: string; permissionMode?: "default" | "acceptEdits" | "auto" | "dontAsk" | "bypassPermissions" | "plan"; allow?: string[]; deny?: string[]; tools?: string; disallowedTools?: string; memory?: "default" | "experimental" | "disabled"; sandbox?: string; rules?: string; systemPrompt?: string; verbatim?: boolean; forkSession?: boolean; restoreCode?: boolean; worktree?: boolean; worktreeName?: string; worktreeRef?: string; jsonSchema?: string; promptFile?: string; promptJson?: string; sessionId?: string; fallbackModel?: string; noPlan?: boolean; longTermMemory?: boolean; hostControls?: boolean; transport?: "headless" | "acp"; moa?: { referenceModels: string[]; aggregatorModel?: string; referenceReasoningEffort?: "low" | "medium" | "high"; aggregatorReasoningEffort?: "low" | "medium" | "high"; referenceTokenBudget?: number; context?: string } }) => Promise<{ ok: boolean; runId?: string; grokSessionId?: string }>
-    activeRun: () => Promise<ActiveRunSnapshot | null>
+    activeRun: (runId?: string) => Promise<ActiveRunSnapshot | null>
     autoLearn: (input: { prompt: string; cwd: string; model?: string }) => Promise<{ ok: boolean }>
-    cancel: () => Promise<void>
+    cancel: (runId?: string) => Promise<void>
     setPath: (path: string) => Promise<BackendStatus>
     oauthLogin: (provider: "xai" | "openai" | "minimax") => Promise<{ ok: boolean; message: string }>
     oauthStatus: () => Promise<OAuthStatusSnapshot>
@@ -153,9 +154,9 @@ const api: ElectronAPI = {
     status: () => ipcRenderer.invoke("backend:status"),
     models: () => ipcRenderer.invoke("backend:models"),
     run: (input) => ipcRenderer.invoke("backend:run", input),
-    activeRun: () => ipcRenderer.invoke("backend:active-run"),
+    activeRun: (runId) => ipcRenderer.invoke("backend:active-run", runId),
     autoLearn: (input) => ipcRenderer.invoke("backend:auto-learn", input),
-    cancel: () => ipcRenderer.invoke("backend:cancel"),
+    cancel: (runId) => ipcRenderer.invoke("backend:cancel", runId),
     setPath: (path) => ipcRenderer.invoke("backend:set-path", path),
     oauthLogin: (provider) => ipcRenderer.invoke("backend:oauth-login", provider),
     oauthStatus: () => ipcRenderer.invoke("backend:oauth-status"),

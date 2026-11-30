@@ -33,7 +33,9 @@ import { DuckbotMemory } from "./duckbot-memory"
 import { buildBaseArgs, compatibleCliArgs, promptArgsFor } from "./grok-args"
 import { StreamingJsonParser } from "./streaming-json"
 import { runGrokAcp, type GrokAcpPermissionRequest, type GrokAcpPermissionResponse, type GrokAcpSubagentEvent } from "./grok-acp"
+import { mergeLmStudioState, parseLmStudioModels, type GrokBuildModelInfo } from "./lmstudio-models"
 import { reserveActiveRun } from "./active-run-admission"
+import { RunRegistry } from "./run-registry"
 import {
   describeOAuthProvider,
   firstExistingHelper,
@@ -48,9 +50,12 @@ export type GrokBuildStatus =
   | { available: true; command: string; version?: string }
   | { available: false; command: string; error: string }
 
+export type { GrokBuildModelInfo }
 export type GrokBuildModelCatalog = {
   defaultModel?: string
   models: string[]
+  /** Per-model LM Studio loaded state + context, when known (Phase 2). */
+  details?: GrokBuildModelInfo[]
 }
 export type GrokBuildUpdateStatus = { currentVersion: string; latestVersion: string; updateAvailable: boolean; channel: "stable" | "alpha"; error?: string | null }
 
@@ -133,12 +138,19 @@ export type GrokBuildRunHooks = {
   onSubagent?: (event: GrokAcpSubagentEvent) => void
 }
 
+/** Per-run execution state: everything that used to be a singleton field
+ * on the backend, so concurrent runs never share a process/abort/flag. */
+export type RunExecutionState = {
+  runId: string
+  snapshot: GrokBuildActiveRunSnapshot
+  current: ChildProcess | null
+  cancelRequested: boolean
+  moaAbort: AbortController | null
+  acpAbort: AbortController | null
+}
+
 export class GrokBuildBackend {
-  private current: ChildProcess | null = null
-  private activeRun: GrokBuildActiveRunSnapshot | null = null
-  private cancelRequested = false
-  private moaAbort: AbortController | null = null
-  private acpAbort: AbortController | null = null
+  private readonly runs = new RunRegistry<RunExecutionState>()
   private readonly codexBridge = new CodexOAuthBridge()
   private readonly longTermMemory = new DuckbotMemory()
 
@@ -168,38 +180,55 @@ export class GrokBuildBackend {
     "trace", "update", "version", "worktree", "wrap",
   ])
 
-  isRunning(): boolean { return this.current !== null || this.moaAbort !== null || this.acpAbort !== null || this.activeRun !== null }
+  isRunning(): boolean { return this.runs.size > 0 }
 
-  /** Reserve the singleton before any async CLI discovery or persistence. */
+  /** Reserve a run slot before any async CLI discovery or persistence.
+   * Concurrent reservations are admitted (Phase 2): each gets its own
+   * execution state in the registry. Callers that still want singleton
+   * behaviour (scheduled tasks, Telegram) check isRunning() first. */
   reserveRun(input: Pick<RunTaskInput, "cwd" | "prompt" | "threadId">): string {
-    if (this.isRunning()) throw new Error("A Grok Build task is already running")
-    const reservation = reserveActiveRun(this.activeRun, input, randomUUID, Date.now(), GrokBuildBackend.MAX_ACTIVE_RUN_EVENT_CHARS)
-    this.activeRun = reservation as GrokBuildActiveRunSnapshot
-    const runId = reservation.runId
-    return runId
+    return this.createRunState(input).runId
   }
 
-  activeRunSnapshot(): GrokBuildActiveRunSnapshot | null {
-    if (!this.activeRun) return null
-    return { ...this.activeRun, events: this.activeRun.events.map((event) => ({ ...event })) }
+  private createRunState(input: Pick<RunTaskInput, "cwd" | "prompt" | "threadId">): RunExecutionState {
+    const reservation = reserveActiveRun(null, input, randomUUID, Date.now(), GrokBuildBackend.MAX_ACTIVE_RUN_EVENT_CHARS)
+    const state: RunExecutionState = {
+      runId: reservation.runId,
+      snapshot: reservation as GrokBuildActiveRunSnapshot,
+      current: null,
+      cancelRequested: false,
+      moaAbort: null,
+      acpAbort: null,
+    }
+    return this.runs.add(state.runId, state)
+  }
+
+  /** Legacy single-run view: the requested run, or the oldest active one. */
+  activeRunSnapshot(runId?: string): GrokBuildActiveRunSnapshot | null {
+    const state = runId ? this.runs.get(runId) : this.runs.first()
+    if (!state) return null
+    return { ...state.snapshot, events: state.snapshot.events.map((event) => ({ ...event })) }
+  }
+
+  activeRunSnapshots(): GrokBuildActiveRunSnapshot[] {
+    return this.runs.all().map((state) => ({ ...state.snapshot, events: state.snapshot.events.map((event) => ({ ...event })) }))
   }
 
   clearActiveRun(runId?: string): void {
-    if (runId && this.activeRun?.runId && this.activeRun.runId !== runId) return
-    this.activeRun = null
+    if (runId) { this.runs.remove(runId); return }
+    this.runs.clear()
   }
 
-  private recordActiveEvent(event: GrokBuildEvent): void {
-    if (!this.activeRun) return
+  private recordActiveEvent(state: RunExecutionState, event: GrokBuildEvent): void {
     const raw = event as Record<string, unknown>
-    if (event.type === "phase" && typeof raw.phase === "string") this.activeRun.phase = raw.phase as GrokBuildActiveRunSnapshot["phase"]
-    if (typeof raw.sessionId === "string") this.activeRun.sessionId = raw.sessionId
+    if (event.type === "phase" && typeof raw.phase === "string") state.snapshot.phase = raw.phase as GrokBuildActiveRunSnapshot["phase"]
+    if (typeof raw.sessionId === "string") state.snapshot.sessionId = raw.sessionId
     const copy = { type: event.type } as GrokBuildEvent & { data?: unknown; message?: unknown; phase?: unknown; sessionId?: unknown }
     if (typeof raw.data === "string") copy.data = raw.data.slice(-GrokBuildBackend.MAX_ACTIVE_RUN_EVENT_CHARS)
     if (typeof raw.message === "string") copy.message = raw.message.slice(-GrokBuildBackend.MAX_ACTIVE_RUN_EVENT_CHARS)
     if (typeof raw.phase === "string") copy.phase = raw.phase
     if (typeof raw.sessionId === "string") copy.sessionId = raw.sessionId
-    this.activeRun.events = [...this.activeRun.events, copy].slice(-GrokBuildBackend.MAX_ACTIVE_RUN_EVENTS)
+    state.snapshot.events = [...state.snapshot.events, copy].slice(-GrokBuildBackend.MAX_ACTIVE_RUN_EVENTS)
   }
 
   /**
@@ -279,8 +308,9 @@ export class GrokBuildBackend {
   /**
    * Grok Build owns model configuration. `grok models` includes built-in,
    * LM Studio, and other OpenAI-compatible models configured in ~/.grok.
-   * This reads that catalog; it never contacts LM Studio directly or changes
-   * its loaded-model state.
+   * This reads that catalog and merges LM Studio's own read-only
+   * /api/v0/models state (loaded + context) for LM Studio-backed entries;
+   * it never changes LM Studio's loaded-model state.
    */
   async models(): Promise<GrokBuildModelCatalog> {
     const now = Date.now()
@@ -293,7 +323,8 @@ export class GrokBuildBackend {
       try { await this.syncCodexOAuthModels() }
       catch (error) { writeLog("error", `Could not sync OpenAI Codex OAuth models: ${String(error)}`) }
       const { stdout } = await execFileAsync(status.command, ["models"], { timeout: 10_000, env: this.environment() })
-      const catalog = parseGrokModels(stdout)
+      const parsed = parseGrokModels(stdout)
+      const catalog: GrokBuildModelCatalog = { ...parsed, details: await this.modelDetails(parsed.models) }
       getStore().set("grok.lastModelCatalog", catalog)
       this.modelsCache = { data: catalog, expiresAt: now + GrokBuildBackend.MODELS_CACHE_TTL_MS }
       return catalog
@@ -306,6 +337,24 @@ export class GrokBuildBackend {
       this.modelsCache = { data: fallback, expiresAt: now + 5_000 }
       return fallback
     }
+  }
+
+  /**
+   * Merge LM Studio loaded state into the catalog (Phase 2). READ-ONLY:
+   * a single GET of /api/v0/models; this never loads or unloads a model.
+   * Any failure (LM Studio closed, slow, malformed) degrades to
+   * config-known context only, with `loaded` left undefined.
+   */
+  private async modelDetails(models: string[]): Promise<GrokBuildModelInfo[]> {
+    let tables: GrokModelTable[] = []
+    try { tables = parseGrokModelTables(await readFile(join(homedir(), ".grok-local", "config.toml"), "utf8")) }
+    catch { tables = [] }
+    let lmModels: ReturnType<typeof parseLmStudioModels> = []
+    try {
+      const res = await fetch("http://127.0.0.1:1234/api/v0/models", { signal: AbortSignal.timeout(2_500) })
+      if (res.ok) lmModels = parseLmStudioModels(await res.json())
+    } catch { lmModels = [] }
+    return mergeLmStudioState(models, tables, lmModels)
   }
 
   /** Drop the in-memory `models()` cache. Use after CLI path changes etc. */
@@ -503,19 +552,21 @@ export class GrokBuildBackend {
 
   async run(input: RunTaskInput, onEvent: (event: GrokBuildEvent) => void, reservedRunId?: string, hooks?: GrokBuildRunHooks): Promise<void> {
     if (!input.prompt.trim()) throw new Error("A task prompt is required")
+    let state: RunExecutionState
     if (reservedRunId) {
-      if (this.activeRun?.runId !== reservedRunId) throw new Error("The reserved Grok Build task is no longer active")
-    } else if (this.isRunning()) throw new Error("A Grok Build task is already running")
-    else this.reserveRun(input)
+      const reserved = this.runs.get(reservedRunId)
+      if (!reserved) throw new Error("The reserved Grok Build task is no longer active")
+      state = reserved
+    } else {
+      state = this.createRunState(input)
+    }
 
     // A reservation is also the source for renderer reattachment. The
     // metadata may be refined here for callers that reserved before building
     // the final command, while the reservation itself remains synchronous.
-    if (this.activeRun) {
-      this.activeRun.threadId = input.threadId
-      this.activeRun.cwd = input.cwd
-      this.activeRun.prompt = input.prompt.slice(0, GrokBuildBackend.MAX_ACTIVE_RUN_EVENT_CHARS)
-    }
+    state.snapshot.threadId = input.threadId
+    state.snapshot.cwd = input.cwd
+    state.snapshot.prompt = input.prompt.slice(0, GrokBuildBackend.MAX_ACTIVE_RUN_EVENT_CHARS)
 
     try {
     const status = await this.status()
@@ -544,7 +595,7 @@ export class GrokBuildBackend {
     let visibleAssistant = ""
     const deliver = onEvent
     onEvent = (event) => {
-      this.recordActiveEvent(event)
+      this.recordActiveEvent(state, event)
       if (event.type === "text" && typeof event.data === "string") {
         visibleAssistant = (visibleAssistant + event.data).slice(-GrokBuildBackend.MAX_VISIBLE_ASSISTANT_CHARS)
       }
@@ -553,14 +604,14 @@ export class GrokBuildBackend {
     onEvent({ type: "phase", phase: "starting", data: `Preparing Grok Build in ${input.cwd}` })
     if (input.transport === "acp") {
       if (input.moa?.referenceModels.length || input.jsonSchema?.trim()) throw new Error("Grok ACP currently supports ordinary agent turns only; disable MoA and structured browser output for this run.")
-      this.acpAbort = new AbortController()
+      state.acpAbort = new AbortController()
       try {
         const result = await runGrokAcp(effectivePrompt, {
           cli: command,
           cwd: input.cwd,
           model: effectiveModel,
           permissionMode: input.permissionMode,
-          signal: this.acpAbort.signal,
+          signal: state.acpAbort.signal,
         }, {
           onText: (data) => onEvent({ type: "text", data }),
           onThought: (data) => onEvent({ type: "thought", data }),
@@ -577,11 +628,11 @@ export class GrokBuildBackend {
         if (input.longTermMemory !== false) void this.longTermMemory.remember(input.prompt, result.text, input.cwd)
         return
       } finally {
-        this.acpAbort = null
+        state.acpAbort = null
       }
     }
     if (input.moa?.referenceModels.length) {
-      this.moaAbort = new AbortController()
+      state.moaAbort = new AbortController()
       // Hermes caps fan-out at eight workers. References are intentionally
       // advisory: only the aggregator enters Grok Build's normal tool loop.
       // Keep repeated model slots: Hermes allows multiple independent samples
@@ -612,7 +663,7 @@ Stay under ${referenceTokenBudget} tokens. The aggregator wants the gist, not a 
           const candidateArgs = ["-p", candidatePrompt, "--cwd", input.cwd, "--output-format", "plain", "--permission-mode", "plan", "--no-subagents", "--model", referenceModel]
           if (input.moa?.referenceReasoningEffort) candidateArgs.push("--reasoning-effort", input.moa.referenceReasoningEffort)
           const compatibleCandidateArgs = this.compatibleCliArgs(candidateArgs, supportedFlags, () => {})
-          const { stdout } = await execFileAsync(command, compatibleCandidateArgs, { timeout: referenceTimeoutMs, killSignal: "SIGTERM", maxBuffer: 2 * 1024 * 1024, signal: this.moaAbort!.signal, env: this.environment() })
+          const { stdout } = await execFileAsync(command, compatibleCandidateArgs, { timeout: referenceTimeoutMs, killSignal: "SIGTERM", maxBuffer: 2 * 1024 * 1024, signal: state.moaAbort!.signal, env: this.environment() })
           const advice = cleanMoaAdvisorOutput(stdout)
           if (!advice) throw new Error("Advisor returned no advice after cleaning")
           // Hermes-style: surface the full reference body as a labelled
@@ -636,8 +687,8 @@ Stay under ${referenceTokenBudget} tokens. The aggregator wants the gist, not a 
           }
         }
         await Promise.all(Array.from({ length: Math.min(GrokBuildBackend.MOA_MAX_PARALLEL_REFERENCES, references.length) }, worker))
-        if (this.cancelRequested) {
-          this.cancelRequested = false
+        if (state.cancelRequested) {
+          state.cancelRequested = false
           onEvent({ type: "cancelled", data: "Task cancelled." })
           return
         }
@@ -679,7 +730,7 @@ ${referenceSection}
 </PRIVATE_ADVISORY_DATA>`
         effectiveModel = input.moa.aggregatorModel || input.model
       } finally {
-        this.moaAbort = null
+        state.moaAbort = null
       }
     }
 
@@ -708,8 +759,8 @@ ${referenceSection}
       onEvent({ type: "phase", phase: "executing", data: effectiveModel ? `Acting model: ${effectiveModel}` : "Using the configured Grok Build model" })
       writeLog("info", `Starting Grok Build task in ${input.cwd}`)
       const child = spawn(command, childArgs, { stdio: ["ignore", "pipe", "pipe"], env: this.environment(), detached: process.platform !== "win32" })
-      this.current = child
-      if (this.cancelRequested) {
+      state.current = child
+      if (state.cancelRequested) {
         this.terminateProcessTree(child, "SIGTERM")
       }
       let stderr = ""
@@ -742,7 +793,7 @@ ${referenceSection}
         clearTimeout(inactivityWarningTimer)
         clearTimeout(inactivityEscalationTimer)
         if (completionTimer) clearTimeout(completionTimer)
-        if (this.current === child) this.current = null
+        if (state.current === child) state.current = null
         callback()
       }
       const stream = new StreamingJsonParser(structuredOutput)
@@ -755,7 +806,7 @@ ${referenceSection}
             // cleanup window, then close a backend that remains alive due to
             // an MCP transport or provider socket that failed to shut down.
             completionTimer = setTimeout(() => {
-              if (this.current === child && child.exitCode === null) this.terminateProcessTree(child, "SIGTERM")
+              if (state.current === child && child.exitCode === null) this.terminateProcessTree(child, "SIGTERM")
             }, 5_000)
             completionTimer.unref()
           }
@@ -770,8 +821,8 @@ ${referenceSection}
       child.on("error", (error) => finish(() => reject(error)))
       child.on("exit", (code, signal) => {
         emitParsed(stream.flush())
-        const cancelled = this.cancelRequested && (signal === "SIGTERM" || signal === "SIGKILL" || code === null)
-        this.cancelRequested = false
+        const cancelled = state.cancelRequested && (signal === "SIGTERM" || signal === "SIGKILL" || code === null)
+        state.cancelRequested = false
         if (cancelled) {
           onEvent({ type: "cancelled", data: "Task cancelled." })
           onEvent({ type: "phase", phase: "cancelled", data: "Stopped by the user" })
@@ -784,7 +835,7 @@ ${referenceSection}
       })
     })
 
-    if (this.cancelRequested) {
+    if (state.cancelRequested) {
       onEvent({ type: "cancelled", data: "Task cancelled." })
       return
     }
@@ -875,24 +926,32 @@ ${referenceSection}
       throw error
     }
     } finally {
-      this.activeRun = null
+      this.runs.remove(state.runId)
     }
   }
 
-  cancel(): void {
-    if (this.moaAbort) this.cancelRequested = true
-    this.moaAbort?.abort()
-    this.moaAbort = null
-    this.acpAbort?.abort()
-    this.acpAbort = null
-    if (!this.current) {
-      if (this.activeRun) this.cancelRequested = true
+  /** Cancel one run by id, or — legacy no-arg form — every active run. */
+  cancel(runId?: string): void {
+    const targets = runId
+      ? [this.runs.get(runId)].filter((state): state is RunExecutionState => Boolean(state))
+      : this.runs.all()
+    for (const state of targets) this.cancelState(state)
+  }
+
+  private cancelState(state: RunExecutionState): void {
+    if (state.moaAbort) state.cancelRequested = true
+    state.moaAbort?.abort()
+    state.moaAbort = null
+    state.acpAbort?.abort()
+    state.acpAbort = null
+    if (!state.current) {
+      state.cancelRequested = true
       return
     }
-    const child = this.current
-    this.cancelRequested = true
+    const child = state.current
+    state.cancelRequested = true
     this.terminateProcessTree(child, "SIGTERM")
-    setTimeout(() => { if (this.current === child && child.exitCode === null && child.signalCode === null) this.terminateProcessTree(child, "SIGKILL") }, 2_000).unref()
+    setTimeout(() => { if (state.current === child && child.exitCode === null && child.signalCode === null) this.terminateProcessTree(child, "SIGKILL") }, 2_000).unref()
   }
 
   async shutdown(): Promise<void> {

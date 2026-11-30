@@ -65,7 +65,7 @@ export function registerIpcHandlers(deps: Deps): void {
   ipcMain.handle("backend:status", () => deps.backend().status())
   ipcMain.handle("systemone:status", () => systemOneStatus())
   ipcMain.handle("backend:models", () => deps.backend().models())
-  ipcMain.handle("backend:cancel", () => deps.backend().cancel())
+  ipcMain.handle("backend:cancel", (_event, runId?: string) => deps.backend().cancel(typeof runId === "string" ? runId : undefined))
   ipcMain.handle("backend:permission-response", (event, requestId: string, response: unknown) => {
     const request = pendingPermissions.get(requestId)
     if (!request || request.senderId !== event.sender.id || typeof response !== "object" || response === null) return { ok: false }
@@ -157,7 +157,7 @@ export function registerIpcHandlers(deps: Deps): void {
       const updates = pendingEvents
       pendingEvents = []
       if (event.sender.isDestroyed()) return
-      for (const update of updates) event.sender.send("backend:event", update)
+      for (const update of updates) event.sender.send("backend:event", { ...update, runId: reservedRunId })
     }
     const queueEvent = (update: GrokBuildEvent) => {
       if (update.type === "cancelled") cancelled = true
@@ -220,7 +220,7 @@ export function registerIpcHandlers(deps: Deps): void {
     }
     return { ok: true, runId: run.id, grokSessionId }
   })
-  ipcMain.handle("backend:active-run", () => deps.backend().activeRunSnapshot())
+  ipcMain.handle("backend:active-run", (_event, runId?: string) => deps.backend().activeRunSnapshot(typeof runId === "string" ? runId : undefined))
   ipcMain.handle("backend:auto-learn", async (_event, input: Pick<RunTaskInput, "prompt" | "cwd" | "model">) => {
     // A separate quiet Grok process keeps the foreground chat transcript clean.
     // This endpoint is only called after a completed turn and only when the
