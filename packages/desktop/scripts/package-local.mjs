@@ -5,6 +5,7 @@
 import { createRequire } from "node:module"
 import { build as viteBuild } from "vite"
 import solid from "vite-plugin-solid"
+import react from "@vitejs/plugin-react"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { dirname, join, resolve } from "node:path"
@@ -18,6 +19,7 @@ const repoRoot = resolve(root, "../..")
 const outMain = join(root, "out/main/index.js")
 const outPreload = join(root, "out/preload/index.js")
 const outRenderer = join(root, "out/renderer")
+const outRendererReact = join(root, "out/renderer-react")
 const installDir = join(root, "dist-install")
 const appName = "Grok Build Desktop.app"
 
@@ -33,6 +35,14 @@ await esbuild({
   sourcemap: false,
   packages: "external",
   external: ["electron", "playwright", "playwright-core", "chromium-bidi"],
+  // The bundle is ESM (format above + the installed app's package.json has
+  // type:"module"), but src/main sources (e.g. window-factory.ts) use the
+  // CommonJS globals __dirname/__filename. Define them from import.meta.url
+  // so they resolve to out/main/ at runtime instead of throwing a
+  // ReferenceError at startup. ESM bundle only — preload stays CJS.
+  banner: {
+    js: "import { fileURLToPath as __gbdFileURLToPath } from 'node:url'; import { dirname as __gbdDirname } from 'node:path'; const __filename = __gbdFileURLToPath(import.meta.url); const __dirname = __gbdDirname(__filename);",
+  },
   logLevel: "info",
 })
 
@@ -62,6 +72,39 @@ await viteBuild({
     emptyOutDir: true,
     rollupOptions: {
       input: join(root, "src/renderer/index.html"),
+    },
+  },
+})
+
+console.log("Compiling renderer-react…")
+// React renderer (out/renderer-react) — loaded by main/window-factory.ts
+// when GROK_DESKTOP_UI=react. Renderer-only vite build mirroring the
+// renderer section of electron.vite.react.config.ts (the repo's
+// build:react config); the esbuild main/preload steps above stay the
+// source of truth for main/preload, so electron-vite is not run here —
+// it would rebuild (and overwrite) main/preload without the ESM shim.
+// The base tsconfig pins jsxImportSource to solid-js, so the React JSX
+// transform must be set explicitly, exactly as that config does.
+await viteBuild({
+  root: join(root, "src/renderer-react"),
+  configFile: false,
+  logLevel: "info",
+  // Relative asset URLs: window-factory loads this file with loadFile
+  // (file://), where the default "/" base would point at the filesystem
+  // root instead of out/renderer-react/assets.
+  base: "./",
+  plugins: [react()],
+  esbuild: { jsx: "automatic", jsxImportSource: "react" },
+  resolve: {
+    alias: {
+      "@renderer-react": join(root, "src/renderer-react"),
+    },
+  },
+  build: {
+    outDir: outRendererReact,
+    emptyOutDir: true,
+    rollupOptions: {
+      input: join(root, "src/renderer-react/index.html"),
     },
   },
 })
