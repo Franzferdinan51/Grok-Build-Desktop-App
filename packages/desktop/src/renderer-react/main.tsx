@@ -10,8 +10,6 @@ import "@astryxdesign/core/astryx.css"
 
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
-import { Theme } from "@astryxdesign/core/theme"
-import { themes, defaultThemeSlug } from "../astryx-themes"
 import { App } from "./App"
 import "./globals.css"
 
@@ -20,8 +18,6 @@ if (!root) throw new Error("#root element not found")
 
 createRoot(root).render(
   <StrictMode>
-    <Theme theme={themes[defaultThemeSlug]}>
-      <App />
-    </Theme>
+    <App />
   </StrictMode>,
 )
