@@ -231,6 +231,19 @@ loads or calls a model.
   host. Verified: typecheck + typecheck:react OK, unit 272/272,
   build:react OK.
 
+- Phase 3 item 2 — CodeMirror 6 editor tabs (2026-11-30): EditorTabs
+  replaced the read-only file view in the React Workspace panel.
+  Deps added: codemirror 6 + @codemirror/{state,view,language,commands,
+  lang-javascript,lang-json,lang-markdown,lang-css,lang-html,lang-python,
+  lang-rust,theme-one-dark}. Tabbed editing with dirty dots (documents
+  live in refs — no re-render per keystroke), Cmd/Ctrl+S saves via the
+  existing `workspace:write` IPC, breadcrumb path display, language by
+  extension (pure `editor-lang.ts` + tests; unknown types edit as plain
+  text), oneDark in dark mode / CodeMirror light default in light mode,
+  both tied to the shell's Astryx theme mode. The Solid renderer's
+  textarea editor is untouched. Verified: typecheck:react OK, unit
+  273/273, build:react OK.
+
 ## Phase 7 — final research pass (added by Duckets, 2026-11-30 16:07 ET)
 
 Runs ONLY after Phases 0-6 are finished and verified. Online research for:
