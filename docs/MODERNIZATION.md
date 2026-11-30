@@ -361,3 +361,60 @@ Status: QUEUED (Phases 2-remainder merged, 3-6 still ahead of it).
   app.asar.unpacked contains node-pty pty.node + spawn-helper (rwxr-xr-x) —
   the packaged terminal can spawn. Local package builds must always use the
   unsigned env; signing stays a CI-with-secrets concern.
+
+- Phase 6 — tailnet WebUI gateway + PWA: DONE (2026-11-30, branch
+  modernization/phase6-gateway, stacked on phase5-polish — NOT merged).
+  ARCHITECTURE CHOICE: a standalone Node package `packages/gateway`
+  (no Electron) instead of a desktop-main mode — the main process is
+  Electron-bound (IPC/safeStorage/node-pty), so the gateway talks to
+  the same backends directly: grok-local ACP over stdio (same handshake
+  as main/grok-acp.ts; permission requests brokered to the client,
+  60 s no-answer = cancelled, fail-closed), plus read-only probes —
+  `grok-local version --json` / `models` / `sessions list`, SystemOne
+  shim :8766 /healthz + config pins + last-route file, LM Studio
+  :1234 /api/v0/models (the ONLY LM Studio call; nothing loads/unloads).
+  TRANSPORT: hand-rolled RFC 6455 WebSocket server (no new dependency —
+  offline-first), token auth as first frame (token generated on first
+  run at ~/.grok-local/gateway-token, 0600, printed once at startup,
+  constant-time compare, never in a URL/log; 5 failures/min/address =
+  1 min lockout). Wire events are the packages/types AppEvent union,
+  imported not forked (gateway/src/protocol.ts maps ACP session/update
+  to it). BIND: Tailscale IP 100.68.208.113 only (loopback fallback);
+  any other bind refuses to start without --i-know (verified). PORT:
+  8932, not the planned 8931 — 8931 is already held on this Mac by
+  Duckets' tinyplanet static server (left untouched).
+  PWA: gateway serves out/renderer-react statically, injects manifest
+  link + SW registration into index.html, serves manifest + sw.js
+  (offline shell only; live data always via WS; no external assets).
+  RENDERER SHIM: renderer-react/gateway-api.ts installs a WS-backed
+  window.api when no Electron preload exists — subset: backend
+  status/models/run/cancel/onEvent/onPermissionRequest/
+  respondPermission, systemone.status, localStudio.status,
+  conversations.summaries/list/save (save is browser-local echo; the
+  gateway keeps no thread store), projects.list (Mac home),
+  store (localStorage), app.getVersion. Everything else rejects with
+  "Not available in the tailnet WebUI" — full window.api parity is
+  explicitly NOT claimed (workspace/terminal/telegram/MoA/browser-agent
+  etc. stay desktop-only). AppEvent -> legacy BackendEvent translation
+  is pure + unit-tested.
+  GITHUB WEBHOOK: SKIPPED, documented in packages/gateway/README.md —
+  it needs a public ingress; this box is tailnet-only by design and no
+  tunnel dependency was added.
+  VERIFIED LIVE on the Mac: gateway tsc clean + 12/12 gateway unit
+  tests (auth, protocol mapping/parsers, WS frames); desktop typecheck
+  + typecheck:react OK, unit 287/287, build:react OK. lsof: single
+  listener 100.68.208.113:8932 (node). curl: index 200 with manifest
+  injected, manifest + sw.js 200, /healthz ok. WS client: bad token ->
+  AUTH_REJECTED + server close; good token -> AUTH_OK, status
+  (grok-local 0.7.0 / base 1.0.45), models (32, default + 24 LM Studio
+  details), systemone (healthy, pinned, auto, d1-2b/d1-omni-2b),
+  sessions (20 — incl. the round-trip session itself), and one ACP run
+  against lfm3-1.7b (small model, per plan) streamed typed events and
+  completed with the exact reply "GATEWAY_OK" + a real session id.
+  One fix folded in: `grok-local sessions list` is cwd-scoped, so the
+  gateway runs it from the home dir for the global store. The gateway
+  was STOPPED after verification (off by default; start with
+  `pnpm gateway` from the repo root). LEFT: phone-side visual check of
+  the PWA (coordinator/Duckets), desktop toggle to spawn the gateway
+  (v1 is the script only, per plan), full window.api parity (not a
+  goal), webhook triggers (skipped, above).
