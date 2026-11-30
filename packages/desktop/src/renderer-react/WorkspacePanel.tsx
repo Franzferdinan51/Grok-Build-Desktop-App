@@ -113,7 +113,7 @@ export function WorkspacePanel() {
           <button className="icon-btn" title="Refresh tree" aria-label="Refresh tree" onClick={() => void refresh()}><RefreshCw size={14} /></button>
         </div>
         <div className="ide-tree-scroll">
-          {tree.length === 0 ? <Text type="supporting">No files found.</Text> : tree.map((node) => (
+          {tree.length === 0 ? <Text type="supporting">No files found in this workspace (the folder may have been moved or deleted).</Text> : tree.map((node) => (
             <TreeRow key={node.path} node={node} depth={0} expanded={expanded} toggle={toggle} git={git} active={activeFile} onOpen={setActiveFile} />
           ))}
         </div>
