@@ -77,18 +77,59 @@ function cleanRunTitle(prompt: string): string {
 }
 
 export function RunsPanel() {
-  const runs = useList(() => window.api.grokRuns.list())
+  const [runs, setRuns] = useState<Awaited<ReturnType<typeof window.api.grokRuns.list>> | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    window.api.grokRuns.list().then((v) => { if (live) setRuns(v) }).catch(() => { if (live) setRuns([]) })
+    return () => { live = false }
+  }, [])
+  const selected = runs?.find((r) => r.id === selectedId) ?? null
+  const fmtDuration = (r: NonNullable<typeof runs>[number]) => {
+    if (typeof r.latencyMs === "number") return `${(r.latencyMs / 1000).toFixed(1)}s`
+    if (r.finishedAt) return `${((r.finishedAt - r.startedAt) / 1000).toFixed(1)}s`
+    return "—"
+  }
   return (
     <VStack gap={3} padding={6}>
       <Heading level={1}>Runs</Heading>
+      <Text type="supporting">Click a run for its full record from the runs store.</Text>
       {runs === null ? <Text>Loading…</Text> : runs.length === 0 ? <Text type="supporting">No runs yet.</Text> :
         runs.slice(0, 20).map((r) => (
           <Card key={r.id} padding={3}>
-            <Text weight="semibold">{r.status}</Text>{" "}
-            <Text>{cleanRunTitle(r.prompt)}</Text>{" "}
+            <Button label={`${r.status} — ${cleanRunTitle(r.prompt)}`} variant={selectedId === r.id ? "primary" : "secondary"} onClick={() => setSelectedId(selectedId === r.id ? null : r.id)} />
             <Text type="supporting">{r.model ?? ""} · {new Date(r.startedAt).toLocaleString()}</Text>
           </Card>
         ))}
+      {selected ? (
+        <Card padding={4}>
+          <VStack gap={2}>
+            <Heading level={2}>Run detail</Heading>
+            {routeRow("Status", selected.status)}
+            {routeRow("Model", selected.model ?? "—")}
+            {routeRow("Started", new Date(selected.startedAt).toLocaleString())}
+            {routeRow("Finished", selected.finishedAt ? new Date(selected.finishedAt).toLocaleString() : "—")}
+            {routeRow("Duration", fmtDuration(selected))}
+            {routeRow("Tokens in / out", `${selected.tokensIn ?? "—"} / ${selected.tokensOut ?? "—"}`)}
+            {typeof selected.costUsd === "number" ? routeRow("Cost", `$${selected.costUsd.toFixed(4)}`) : null}
+            {routeRow("Workspace", selected.cwd)}
+            {selected.grokSessionId ? routeRow("grok session", selected.grokSessionId) : null}
+            {selected.threadId ? routeRow("Thread", selected.threadId) : null}
+            {typeof selected.advisorCount === "number" ? routeRow("MoA advisors", `${selected.advisorCount} (${selected.advisorFailures ?? 0} failed)`) : null}
+            {selected.error ? routeRow("Error", `${selected.errorClass ? `[${selected.errorClass}] ` : ""}${selected.error}`) : null}
+            <Heading level={3}>Full prompt</Heading>
+            <Text>{selected.prompt}</Text>
+            {selected.eventTail?.length ? (
+              <>
+                <Heading level={3}>Event tail (recovered)</Heading>
+                {selected.eventTail.slice(-8).map((e, i) => (
+                  <Text key={i} type="supporting">{e.type}{e.phase ? ` · ${e.phase}` : ""}{(e.data ?? e.message) ? ` — ${(e.data ?? e.message)!.slice(0, 160)}` : ""}</Text>
+                ))}
+              </>
+            ) : null}
+          </VStack>
+        </Card>
+      ) : null}
     </VStack>
   )
 }
@@ -226,15 +267,35 @@ export function ExtensionsPanel() {
 }
 
 export function ScheduledPanel() {
-  const tasks = useList(() => window.api.schedules.list())
+  const [tasks, setTasks] = useState<Awaited<ReturnType<typeof window.api.schedules.list>> | null>(null)
+  const reload = useCallback(async () => {
+    try { setTasks(await window.api.schedules.list()) } catch { setTasks([]) }
+  }, [])
+  useEffect(() => {
+    void reload()
+    const off = window.api.schedules.onEvent(() => { void reload() })
+    return off
+  }, [reload])
+  const toggle = async (id: string, enabled: boolean) => {
+    try {
+      await window.api.schedules.toggle(id, enabled)
+      await reload()
+    } catch (e) {
+      notify({ kind: "error", title: "Toggle failed", body: e instanceof Error ? e.message : String(e) })
+    }
+  }
   return (
     <VStack gap={3} padding={6}>
       <Heading level={1}>Scheduled</Heading>
+      <Text type="supporting">Enable/disable uses the existing schedules IPC. Editing a schedule's prompt or timing still happens when creating it — there is no edit IPC, so this panel does not fake one.</Text>
       {tasks === null ? <Text>Loading…</Text> : tasks.length === 0 ? <Text type="supporting">No scheduled tasks.</Text> :
         tasks.map((t) => (
           <Card key={t.id} padding={3}>
-            <Text weight="semibold">{t.name}</Text>{" "}
-            <Text type="supporting">{t.enabled ? "enabled" : "disabled"} · next {new Date(t.nextRunAt).toLocaleString()}</Text>
+            <HStack gap={2} align="center">
+              <Text weight="semibold">{t.name}</Text>
+              <Text type="supporting">{t.enabled ? "enabled" : "disabled"} · next {new Date(t.nextRunAt).toLocaleString()}{t.running ? " · running" : ""}{t.lastStatus ? ` · last ${t.lastStatus}` : ""}</Text>
+              <Button label={t.enabled ? "Disable" : "Enable"} variant="secondary" onClick={() => void toggle(t.id, !t.enabled)} />
+            </HStack>
           </Card>
         ))}
     </VStack>
