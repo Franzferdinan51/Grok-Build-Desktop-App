@@ -244,6 +244,22 @@ loads or calls a model.
   textarea editor is untouched. Verified: typecheck:react OK, unit
   273/273, build:react OK.
 
+- Phase 3 item 3 — Diff Review panel (2026-11-30): Review section is
+  now real in the React shell. Per-file list from the existing
+  `workspace:git-changes` IPC, unified diff from `workspace:git-diff`
+  rendered by a small hand parser (pure `renderer-react/diff-parse.ts`
+  + tests: line classification + +/- counts, red/green/hunk styling).
+  ACCEPT/REJECT SEMANTICS (honest): per-hunk staging was NOT shipped —
+  `git apply --cached` hunk extraction is fragile against the synthetic
+  untracked-file diffs main generates, so the panel ships the safe
+  per-file path through the existing `workspace:git-action` IPC:
+  Stage = accept the whole file into the git index, Unstage = remove
+  it from the index (working tree untouched), Discard = drop working-
+  tree changes (confirm-guarded; main refuses untracked files). The
+  UI copy states this plainly. Remaining: per-hunk accept/reject,
+  split diff view, commit box. Verified: typecheck:react OK, unit
+  tests pass, build:react OK (counts in the phase summary).
+
 ## Phase 7 — final research pass (added by Duckets, 2026-11-30 16:07 ET)
 
 Runs ONLY after Phases 0-6 are finished and verified. Online research for:
