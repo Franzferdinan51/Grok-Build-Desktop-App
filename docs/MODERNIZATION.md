@@ -421,3 +421,54 @@ Status: QUEUED (Phases 2-remainder merged, 3-6 still ahead of it).
 
 ### Closing verification session (coordinator, computer use + vision, 2026-11-30)
 Launched the Phase-6-tip React build and drove it: Agents (empty state now centred; msg counts on their own line; model picker shows the default model as loaded with its context size; status bar reports LM Studio loaded counts), Runs (clean titles), Workspace (clean layout; found: stale QwenTest project folder no longer exists -> raw ENOENT toast; fixed in dd9d130: tree returns empty + honest empty copy), Terminal (real node-pty zsh; typed echo executed, output rendered), Runtime/D1 (shim healthy, d1-2b/d1-omni-2b, pins pinned/auto read-only, live last-decision evidence from the same afternoon). Inspector mid-word wrapping persisted after the first CSS fix (Astryx element is not span/p; layered !important weakest) — broadened + unlayered in dd9d130; visual re-check of that one item is deferred to the next GUI session by the no-re-grab rule. Computer session ended explicitly; no computer calls after.
+
+## Program close-out (2026-11-30, final merge run)
+
+- PR #15 (Phase 5, replacement for auto-closed #12) MERGED — merge commit
+  a7ff7ca. CI: Windows PASS; macOS failed twice on the WorkspaceWatcher
+  burst test (0 emits), root-caused in this run: the test wrote its burst
+  immediately after watch() returned, and on loaded GitHub macOS runners
+  the FSEvents stream is not yet live, so the writes were lost before the
+  poll window mattered. Fixed test-only in 0652b6f (probe writes until the
+  watcher proves live, drain to a quiet window, then measure the burst;
+  production watcher unchanged) — the macOS job then passed in 1m38s.
+- PR #16 (Phase 6, replacement for auto-closed #13) MERGED — merge commit
+  bf1d519. CI macOS + Windows PASS. Main is now the complete Phases 0–6
+  tree; no modernization PRs remain open.
+- Deferred visual check COMPLETED (one GUI session from merged main
+  bf1d519, React UI; session ended explicitly, no computer calls after):
+  the context-inspector wrapping fix (dd9d130) is VERIFIED — the unlayered
+  `.agents-inspector * { overflow-wrap: break-word !important; word-break:
+  normal !important; }` rule is in effect; the workspace path
+  (/Users/duckets/Library/Application Support/@grok-build/desktop/Scratch)
+  and the model id tess-4.5-26b-a3b-prime-splash wrap inside the ~180px
+  inspector column with no overflow or clipping (a spaceless path segment
+  wider than the column splits mid-token — break-word working as
+  designed). Also verified in the same session: Agents transcript + error
+  cards, Terminal (real node-pty — a typed echo executed and its output
+  rendered), Runtime/D1 panel (shim healthy on 127.0.0.1:8766, pair
+  d1-2b / d1-omni-2b, pins pinned/auto read-only, live last-decision
+  evidence from 2026-11-30 16:36:56), and the status bar (grok-local
+  0.7.0, SystemOne pinned / thinking auto, LM Studio loaded count).
+- FINDING (pre-existing, not a modernization regression):
+  scripts/package-local.mjs (`pnpm install:mac`) bundles main with esbuild
+  format=esm, and that bundle throws `ReferenceError: __dirname is not
+  defined` (appIconPath) at startup — an .app installed by that script
+  starts but never creates a window. The electron-builder packaging path
+  (the Phase 5 dmg) uses the electron-vite builds and is unaffected; the
+  GUI verification above ran the electron-vite build from this checkout.
+  Fix candidate: emit the package-local esbuild main bundle as CJS, or
+  add an ESM __dirname shim in package-local.mjs.
+- Phase 7 research: full report at docs/PHASE7-RESEARCH.md. Top
+  recommendations: (1) ACP v2 readiness in the client, (2) shiki/KaTeX/
+  Mermaid in the React transcript, (3) worktree-isolated parallel runs +
+  multi-transcript concurrent UI, (4) schedule edit form
+  (schedules:update IPC), (5) SystemOne pin write path. Proposed backlog:
+  Phase 8 rendering & runs, Phase 9 parity closure, Phase 10 protocol
+  watch.
+- React default flip judgment (under Duckets' 2026-11-30 discretion
+  grant): DO NOT FLIP YET. The Browser Agent's full UI and Telegram write
+  controls are still classic-only, and both are first-class surfaces;
+  flipping now would silently demote them. Flip after Phase 9 parity
+  closure, or ship React-default together with an in-app deep link that
+  opens the classic UI on those two surfaces.
