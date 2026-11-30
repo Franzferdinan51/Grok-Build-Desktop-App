@@ -21,6 +21,7 @@ import { Button } from "@astryxdesign/core/Button"
 import { Send, Square } from "lucide-react"
 import { notify } from "./store"
 import { buildThreadFromLive } from "./thread-persist"
+import { applyMention, filterMentionFiles, findMentionQuery, type MentionQuery } from "./composer-mentions"
 
 type BackendEvent = Parameters<Parameters<typeof window.api.backend.onEvent>[0]>[0]
 type PermissionRequest = Parameters<Parameters<typeof window.api.backend.onPermissionRequest>[0]>[0]
@@ -80,6 +81,11 @@ export function AgentsWindow() {
   const [sessionId, setSessionId] = useState<string>("")
   const [usage, setUsage] = useState<string>("")
   const [workspace, setWorkspace] = useState<string>("")
+  const [mention, setMention] = useState<(MentionQuery & { files: string[]; index: number }) | null>(null)
+  const [attachments, setAttachments] = useState<{ name: string; dataUrl: string }[]>([])
+  const filesCacheRef = useRef<string[]>([])
+  const filesWorkspaceRef = useRef<string>("")
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
   const liveRef = useRef<LiveMsg[]>([])
   const currentRunRef = useRef<string>("")
   const threadRef = useRef<Thread | null>(null)
@@ -189,10 +195,54 @@ export function AgentsWindow() {
     return () => { offEvent(); offPerm() }
   }, [appendLog, refreshSummaries, send])
 
+  const refreshMention = useCallback(async (value: string, caret: number) => {
+    const found = findMentionQuery(value, caret)
+    if (!found) { setMention(null); return }
+    if (workspace && filesWorkspaceRef.current !== workspace) {
+      filesWorkspaceRef.current = workspace
+      try { filesCacheRef.current = (await window.api.workspace.files(workspace)).map((f) => f.path) } catch { filesCacheRef.current = [] }
+    }
+    setMention({ ...found, files: filterMentionFiles(filesCacheRef.current, found.query), index: 0 })
+  }, [workspace])
+
+  const pickMention = (path: string) => {
+    if (!mention) return
+    const caret = textareaRef.current?.selectionStart ?? draft.length
+    const out = applyMention(draft, mention.start, caret, path)
+    setDraft(out.text)
+    setMention(null)
+    requestAnimationFrame(() => {
+      const el = textareaRef.current
+      if (el) { el.focus(); el.setSelectionRange(out.caret, out.caret) }
+    })
+  }
+
+  const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const images = Array.from(e.clipboardData.items).filter((item) => item.type.startsWith("image/"))
+    if (!images.length) return
+    e.preventDefault()
+    for (const item of images) {
+      const file = item.getAsFile()
+      if (!file) continue
+      const reader = new FileReader()
+      reader.onload = () => {
+        if (typeof reader.result === "string") {
+          setAttachments((current) => [...current, { name: file.name || "pasted-image.png", dataUrl: reader.result as string }])
+        }
+      }
+      reader.readAsDataURL(file)
+    }
+    notify({ kind: "info", title: "Image attached — not sent", body: "grok-local ACP accepts text prompts today, so pasted images are held in the composer only." })
+  }
+
   const submit = () => {
     const prompt = draft.trim()
     if (!prompt) return
+    if (attachments.length) {
+      notify({ kind: "info", title: "Images not sent", body: "This run is text-only: grok-local ACP has no image prompt support yet. Attachments stay in the composer." })
+    }
     setDraft("")
+    setMention(null)
     if (runningRef.current) {
       setQueueBoth([...queueRef.current, prompt])
       notify({ kind: "info", title: "Queued", body: "Will send when the current run finishes." })
@@ -293,13 +343,44 @@ export function AgentsWindow() {
 
         <div className="composer">
           <textarea
+            ref={textareaRef}
             className="composer-input"
-            placeholder="Ask grok-local… (Enter to send, Shift+Enter for newline)"
+            placeholder="Ask grok-local… (Enter to send, Shift+Enter for newline, @ for files)"
             value={draft}
             rows={3}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit() } }}
+            onChange={(e) => { setDraft(e.target.value); void refreshMention(e.target.value, e.target.selectionStart ?? e.target.value.length) }}
+            onPaste={onPaste}
+            onKeyDown={(e) => {
+              if (mention && mention.files.length) {
+                if (e.key === "ArrowDown") { e.preventDefault(); setMention({ ...mention, index: (mention.index + 1) % mention.files.length }); return }
+                if (e.key === "ArrowUp") { e.preventDefault(); setMention({ ...mention, index: (mention.index - 1 + mention.files.length) % mention.files.length }); return }
+                if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pickMention(mention.files[mention.index] ?? mention.files[0]); return }
+                if (e.key === "Escape") { e.preventDefault(); setMention(null); return }
+              }
+              if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit() }
+            }}
           />
+          {mention && mention.files.length ? (
+            <div className="mention-list" role="listbox" aria-label="Workspace files">
+              {mention.files.map((f, i) => (
+                <button key={f} className={`mention-item${i === mention.index ? " mention-item-active" : ""}`} onMouseDown={(e) => { e.preventDefault(); pickMention(f) }}>
+                  <Text>@{f}</Text>
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {attachments.length ? (
+            <div className="attach-row">
+              {attachments.map((a, i) => (
+                <span key={i} className="attach-chip">
+                  <img src={a.dataUrl} alt="" width={20} height={20} />
+                  <Text type="supporting">{a.name} · not sent</Text>
+                  <button aria-label={`Remove ${a.name}`} onClick={() => setAttachments(attachments.filter((_, j) => j !== i))}>×</button>
+                </span>
+              ))}
+              <Text type="supporting">Images are held locally only — grok-local ACP accepts text prompts today.</Text>
+            </div>
+          ) : null}
           <HStack gap={2} align="center">
             <select className="composer-select" aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)}>
               {models.length === 0 ? <option value="">default</option> : models.map((m) => {

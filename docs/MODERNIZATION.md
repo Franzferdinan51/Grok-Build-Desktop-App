@@ -196,3 +196,25 @@ loads or calls a model.
   transcript, so its composer queue stays; multi-transcript switching
   is renderer work for a later slice. (3) Live dual-run verification
   through the GUI belongs to the coordinator's computer-use pass.
+
+- Phase 2 remainder — composer @-mentions + image paste (2026-11-30):
+  typing `@` in the React composer opens a workspace-file picker fed by
+  the existing `workspace:files` IPC (cached per workspace), filtered
+  by the partial path; arrows + Enter/Tab or click inserts `@path `
+  (pure logic in `renderer-react/composer-mentions.ts` + tests).
+  Image paste is captured into attachment chips with thumbnails — and
+  is HONESTLY not sent: grok-local's ACP prompt is text-only
+  (`promptParamsForMode` sends a single text part and the initialize
+  handshake advertises no image capability), so chips are labelled
+  "not sent", a note under the composer says images are held locally
+  only, and submitting with attachments raises a toast saying the run
+  is text-only. No fake image support. Verified: typecheck +
+  typecheck:react OK, unit 268/268, build:react OK.
+
+- Phase 2 remainder: COMPLETE on branch modernization/phase2-agents
+  (items: LM Studio loaded-state picker, React run persistence,
+  concurrent main-process runs, composer mentions + honest image
+  paste). Remaining Phase 2 work overall: shiki/KaTeX/Mermaid
+  rendering, multi-transcript concurrent-run UI in React, single-slot
+  recovery journal for concurrent runs, deleting the Solid chat at
+  full parity.
