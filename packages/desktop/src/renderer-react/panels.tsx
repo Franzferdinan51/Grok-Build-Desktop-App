@@ -581,3 +581,54 @@ export function PlansPanel() {
     </VStack>
   )
 }
+
+/**
+ * Browser section (Phase 4, item 5) — HONEST SURFACE, not a rebuild.
+ * The full Browser Agent (live view, click/type, screenshots) lives in
+ * the Solid renderer's BrowserAgentTab and its protocol is untouched.
+ * The React section shows real status from the existing browser IPC
+ * (browserAgent.status + host-controls browser status) in Astryx
+ * components, and says plainly where the working surface is.
+ */
+export function BrowserPanel() {
+  const [agent, setAgent] = useState<Awaited<ReturnType<typeof window.api.browserAgent.status>> | null>(null)
+  const [host, setHost] = useState<Awaited<ReturnType<typeof window.api.hostControls.browserStatus>> | null>(null)
+  const refresh = useCallback(async () => {
+    try { setAgent(await window.api.browserAgent.status()) } catch { setAgent(null) }
+    try { setHost(await window.api.hostControls.browserStatus()) } catch { setHost(null) }
+  }, [])
+  useEffect(() => { void refresh() }, [refresh])
+  return (
+    <VStack gap={4} padding={6}>
+      <HStack gap={3} align="center">
+        <Heading level={1}>Browser</Heading>
+        <Button label="Refresh" icon={<RefreshCw size={14} />} onClick={() => void refresh()} />
+      </HStack>
+      <Card padding={4} variant={agent?.running ? "green" : undefined}>
+        <VStack gap={2}>
+          <Heading level={2}>Browser Agent session</Heading>
+          {agent === null ? <Text>Probing…</Text> : (
+            <>
+              {routeRow("Running", agent.running ? "yes" : "no")}
+              {agent.url ? routeRow("URL", agent.url) : null}
+              {agent.title ? routeRow("Page title", agent.title) : null}
+            </>
+          )}
+          {host ? routeRow("Host browser control", `${host.backend} — ${host.ok ? "ok" : host.error ?? "unavailable"}`) : null}
+        </VStack>
+      </Card>
+      <Card padding={4}>
+        <VStack gap={2}>
+          <Heading level={2}>Where the full Browser Agent lives</Heading>
+          <Text>
+            The interactive Browser Agent — page view, click/type, screenshots — is a Solid-renderer surface
+            (views/BrowserAgentTab) and has NOT been rebuilt in React in this phase; rebuilding it was out of
+            scope and faking it would be worse. To use it, run the app in its default (classic) UI — the React
+            shell is opt-in via GROK_DESKTOP_UI=react. This panel is the React shell's honest status surface
+            for the same backend, styled with the shell's Astryx theme.
+          </Text>
+        </VStack>
+      </Card>
+    </VStack>
+  )
+}

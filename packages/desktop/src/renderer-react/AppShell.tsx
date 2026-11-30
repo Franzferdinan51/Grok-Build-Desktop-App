@@ -5,7 +5,7 @@ import { useShell, type SectionId } from "./store"
 import { StatusBar } from "./StatusBar"
 import { CommandPalette } from "./CommandPalette"
 import { ToastHub } from "./ToastHub"
-import { PlaceholderPanel, RunsPanel, RuntimePanel, ScheduledPanel, SettingsPanel, ExtensionsPanel, MemoryPanel, PlansPanel } from "./panels"
+import { PlaceholderPanel, RunsPanel, RuntimePanel, ScheduledPanel, SettingsPanel, ExtensionsPanel, MemoryPanel, PlansPanel, BrowserPanel } from "./panels"
 import { AgentsWindow } from "./AgentsWindow"
 import { WorkspacePanel } from "./WorkspacePanel"
 import { ReviewPanel } from "./ReviewPanel"
@@ -23,6 +23,7 @@ function Panel({ section }: { section: SectionId }) {
     case "runtime": return <RuntimePanel />
     case "memory": return <MemoryPanel />
     case "plans": return <PlansPanel />
+    case "browser-agent": return <BrowserPanel />
     case "settings": return <SettingsPanel />
     default: return <PlaceholderPanel section={section} />
   }
