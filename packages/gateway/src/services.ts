@@ -25,9 +25,9 @@ export function resolveGrokLocal(): string {
   return "grok-local"
 }
 
-function runCli(cli: string, args: string[], timeoutMs = 20_000): Promise<string> {
+function runCli(cli: string, args: string[], timeoutMs = 20_000, cwd?: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(cli, args, { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => {
+    execFile(cli, args, { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, cwd }, (error, stdout) => {
       if (error) reject(error)
       else resolve(String(stdout))
     })
@@ -130,7 +130,9 @@ export async function systemOneStatus() {
 
 /** Sessions in the desktop renderer's StoredChatSummary-ish shape. */
 export async function sessionsList(cli: string) {
-  const parsed = parseSessionsList(await runCli(cli, ["sessions", "list"]))
+  // sessions list is cwd-scoped: from a project dir it lists only that
+  // project. From the home dir it lists the global session store.
+  const parsed = parseSessionsList(await runCli(cli, ["sessions", "list"], 20_000, homedir()))
   return parsed.slice(0, 100).map((s) => ({
     id: s.id,
     workspace: "",

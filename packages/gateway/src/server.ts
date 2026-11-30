@@ -7,7 +7,7 @@
  *     WebSocket, backed by grok-local ACP stdio runs + read-only probes of
  *     the SystemOne shim (:8766) and LM Studio (:1234),
  *   - binds ONLY to the machine's Tailscale IP (100.64.0.0/10) or loopback.
- *     Any other bind requires the explicit --i-know flag. Default port 8931.
+ *     Any other bind requires the explicit --i-know flag. Default port 8932.
  *
  * Off by default: it runs only when started (`pnpm gateway`). The token is
  * generated on first run (~/.grok-local/gateway-token, 0600) and printed
@@ -30,7 +30,7 @@ import { backendStatus, lmStudioProbe, modelCatalog, resolveGrokLocal, sessionsL
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PUBLIC_DIR = join(HERE, "..", "public")
-const DEFAULT_PORT = 8931
+const DEFAULT_PORT = 8932
 
 /* ------------------------------------------------------------------ */
 /* Bind safety                                                         */

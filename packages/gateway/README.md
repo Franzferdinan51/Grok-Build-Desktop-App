@@ -35,7 +35,7 @@ come back as `{type:"decision", runId, requestId, outcome, optionId?}`.
 ## Security
 
 - **Bind:** Tailscale IP (100.64.0.0/10) when present, else loopback.
-  Port **8931**. Binding anything else refuses to start unless `--i-know`
+  Port **8932** — 8931 was already taken on this Mac by a tinyplanet static server, not ours to displace. Binding anything else refuses to start unless `--i-know`
   is passed explicitly. Never 0.0.0.0 by default.
 - **Token:** generated on first run into `~/.grok-local/gateway-token`
   (mode 0600; `GROK_GATEWAY_TOKEN` env overrides), printed **once** at
@@ -50,7 +50,7 @@ come back as `{type:"decision", runId, requestId, outcome, optionId?}`.
 ```sh
 pnpm build:react          # in packages/desktop — produces out/renderer-react
 pnpm gateway              # from the repo root
-# -> grok-build-gateway listening on http://100.68.208.113:8931
+# -> grok-build-gateway listening on http://100.68.208.113:8932
 ```
 
 Open that URL on any tailnet device, paste the token when prompted, and the
