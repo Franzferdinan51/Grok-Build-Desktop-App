@@ -21,7 +21,11 @@ test("WorkspaceWatcher emits once for a burst of file writes", async () => {
   assert.equal(watcher.watch(dir), true) // same root: no re-watch
   writeFileSync(join(dir, "a.txt"), "1")
   writeFileSync(join(dir, "b.txt"), "2")
-  await new Promise((r) => setTimeout(r, 200))
+  // Poll for the first emit instead of a fixed sleep: fs.watch delivery on a
+  // loaded CI runner can exceed 200ms (this flaked on GitHub macOS, 2026-11-30).
+  const deadline = Date.now() + 5000
+  while (roots.length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25))
+  await new Promise((r) => setTimeout(r, 150)) // settle window: duplicates would land here
   watcher.close()
   assert.equal(roots.length, 1)
   assert.equal(roots[0], realpathSync(dir))
