@@ -3,6 +3,7 @@ import { create } from "zustand"
 export type SectionId =
   | "agents" | "workspace" | "terminal" | "runs" | "review" | "skills"
   | "scheduled" | "runtime" | "telegram" | "browser-agent" | "settings"
+  | "memory" | "plans"
 
 export type ThemeMode = "system" | "light" | "dark"
 

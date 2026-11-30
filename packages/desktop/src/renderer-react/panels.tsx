@@ -431,3 +431,92 @@ export function RuntimePanel() {
     </VStack>
   )
 }
+
+/**
+ * Memory panel (Phase 4, item 3). Two distinct stores, labelled as such:
+ *  (a) grok-local's own memory files under ~/.grok-local/memory — shown
+ *      as metadata + MEMORY.md section headings ONLY (contents are the
+ *      user's private memory; the main listing never reads bodies).
+ *  (b) the desktop's DuckBot long-term memory, via the existing
+ *      memory:status / memory:health IPC (enabled? available? stats).
+ * Read-only: `grok-local memory clear` stays a CLI-confirmed action and
+ * is deliberately not offered here.
+ */
+export function MemoryPanel() {
+  const [grokMem, setGrokMem] = useState<Awaited<ReturnType<typeof window.api.parity.grokMemory>> | null>(null)
+  const [duck, setDuck] = useState<Awaited<ReturnType<typeof window.api.memory.health>> | null>(null)
+  const [duckError, setDuckError] = useState<string | null>(null)
+
+  const refresh = useCallback(async () => {
+    window.api.parity.grokMemory().then(setGrokMem).catch(() => setGrokMem({ files: [], headings: [], memoryV2Entries: 0 }))
+    try { setDuck(await window.api.memory.health()); setDuckError(null) } catch (e) { setDuckError(e instanceof Error ? e.message : String(e)) }
+  }, [])
+  useEffect(() => { void refresh() }, [refresh])
+
+  return (
+    <VStack gap={4} padding={6}>
+      <HStack gap={3} align="center">
+        <Heading level={1}>Memory</Heading>
+        <Button label="Refresh" icon={<RefreshCw size={14} />} onClick={() => void refresh()} />
+      </HStack>
+      <Card padding={4}>
+        <VStack gap={2}>
+          <Heading level={2}>grok-local memory (~/.grok-local/memory)</Heading>
+          {grokMem === null ? <Text>Loading…</Text> : grokMem.files.length === 0 ? <Text type="supporting">No memory files found.</Text> : (
+            <>
+              {grokMem.files.map((f) => (
+                <HStack key={f.name} gap={2}>
+                  <Text weight="semibold">{f.name}</Text>
+                  <Text type="supporting">{f.size} bytes · {new Date(f.updatedAt).toLocaleString()}</Text>
+                </HStack>
+              ))}
+              {grokMem.headings.length ? <Text type="supporting">MEMORY.md sections: {grokMem.headings.join(" · ")}</Text> : null}
+              <Text type="supporting">memory-v2 entries on disk: {grokMem.memoryV2Entries}. File bodies are never read by this panel. Clearing memory stays a CLI-confirmed action (`grok-local memory clear`) — not offered here.</Text>
+            </>
+          )}
+        </VStack>
+      </Card>
+      <Card padding={4}>
+        <VStack gap={2}>
+          <Heading level={2}>Desktop long-term memory (DuckBot RAG)</Heading>
+          {duckError ? <Text>Health probe failed — {duckError}</Text> : duck === null ? <Text>Probing…</Text> : (
+            <>
+              {routeRow("Enabled", duck.enabled ? "yes" : "no")}
+              {routeRow("Available", duck.available ? "yes" : "no")}
+              {routeRow("Embeddings", `${duck.embeddingProvider}${duck.embeddingModel ? ` · ${duck.embeddingModel}` : ""}`)}
+              {duck.repository ? routeRow("Repository", duck.repository) : null}
+              {duck.stats ? routeRow("Chunks / entities", `${duck.stats.vector_chunks ?? "—"} / ${duck.stats.graph_entities ?? "—"}`) : null}
+              {duck.error ? routeRow("Error", duck.error) : null}
+              <Text type="supporting">This is the desktop app's own recall store, separate from grok-local's memory files above. Status only — no browse/edit here.</Text>
+            </>
+          )}
+        </VStack>
+      </Card>
+    </VStack>
+  )
+}
+
+/**
+ * Plans panel (Phase 4, item 3). Read-only listing of agentflow plans
+ * (~/.grok-local/agentflow/plans/<id>/PLAN.md) via parity IPC: title
+ * (first heading) + modified date. Per-session plan.md files are read
+ * through the existing backend:session-plan IPC in the Agents context
+ * inspector, which needs a cwd + session id — this panel does not fake
+ * a merged view.
+ */
+export function PlansPanel() {
+  const plans = useList(() => window.api.parity.plans())
+  return (
+    <VStack gap={3} padding={6}>
+      <Heading level={1}>Plans</Heading>
+      <Text type="supporting">Agentflow plans from ~/.grok-local/agentflow/plans (read-only). Per-session plans appear in the Agents context inspector for the active session.</Text>
+      {plans === null ? <Text>Loading…</Text> : plans.length === 0 ? <Text type="supporting">No agentflow plans found.</Text> :
+        plans.map((pl) => (
+          <Card key={pl.id} padding={3}>
+            <Text weight="semibold">{pl.title}</Text>{" "}
+            <Text type="supporting">{new Date(pl.updatedAt).toLocaleString()}</Text>
+          </Card>
+        ))}
+    </VStack>
+  )
+}
