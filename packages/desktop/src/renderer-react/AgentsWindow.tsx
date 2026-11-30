@@ -3,10 +3,10 @@
  *
  * Sessions browser (left) + streaming transcript with structured cards
  * (centre) + context inspector (right). Transport is ACP via the existing
- * preload API (backend.run defaults to ACP since Phase 0). The main process
- * still admits one active run, so the composer queues prompts while a run
- * is live and drains the queue on end — concurrent main-side runs remain
- * tracked Phase 2 work (see docs/MODERNIZATION.md).
+ * preload API (backend.run defaults to ACP since Phase 0). The main
+ * process admits concurrent runs (run registry, per-run cancel — events
+ * carry runId), but this window still presents one transcript, so the
+ * composer queues prompts while a run is live and drains on end.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
@@ -81,6 +81,7 @@ export function AgentsWindow() {
   const [usage, setUsage] = useState<string>("")
   const [workspace, setWorkspace] = useState<string>("")
   const liveRef = useRef<LiveMsg[]>([])
+  const currentRunRef = useRef<string>("")
   const threadRef = useRef<Thread | null>(null)
   const sessionRef = useRef<string>("")
   const runningRef = useRef(false)
@@ -160,6 +161,7 @@ export function AgentsWindow() {
   // One event subscription for the window's lifetime.
   useEffect(() => {
     const offEvent = window.api.backend.onEvent((event: BackendEvent) => {
+      if (typeof event.runId === "string" && event.runId) currentRunRef.current = event.runId
       const type = event.type
       if (type === "text" && typeof event.data === "string") appendLog({ kind: "text", content: event.data })
       else if (type === "thought" && typeof event.data === "string") appendLog({ kind: "thought", content: event.data })
@@ -307,7 +309,7 @@ export function AgentsWindow() {
               })}
             </select>
             {queue.length > 0 ? <Text type="supporting">{queue.length} queued</Text> : null}
-            {running ? <Button label="Stop" icon={<Square size={14} />} variant="destructive" onClick={() => void window.api.backend.cancel()} /> : null}
+            {running ? <Button label="Stop" icon={<Square size={14} />} variant="destructive" onClick={() => void window.api.backend.cancel(currentRunRef.current || undefined)} /> : null}
             <Button label={running ? "Queue" : "Send"} icon={<Send size={14} />} variant="primary" onClick={submit} />
           </HStack>
         </div>

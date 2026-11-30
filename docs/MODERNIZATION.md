@@ -173,3 +173,26 @@ loads or calls a model.
   dropped. Verified: typecheck + typecheck:react OK, unit 262/262,
   build:react OK. (Live end-to-end run through the GUI is the
   coordinator's computer-use pass.)
+
+- Phase 2 remainder — concurrent runs in main (2026-11-30): the
+  backend's singleton run fields (current process, MoA/ACP abort
+  controllers, cancel flag, active-run snapshot) are now per-run
+  `RunExecutionState` entries in a `RunRegistry` (new pure module
+  `main/run-registry.ts` + tests proving two simultaneous runs and
+  independent per-run cancel). `reserveRun` admits concurrent runs;
+  `cancel(runId)` cancels one run, the legacy no-arg `cancel()` cancels
+  all (Solid UI / Telegram semantics unchanged); `activeRunSnapshot()`
+  keeps its legacy shape (oldest active run) and accepts an optional
+  runId. IPC `backend:run` events are now stamped with their runId,
+  `backend:cancel` / `backend:active-run` accept an optional runId via
+  preload, and the React Stop button cancels its own run by id.
+  Callers that want singleton behaviour still get it: scheduled tasks
+  and the Telegram handler check `isRunning()` before reserving.
+  Verified: typecheck + typecheck:react OK, unit 264/264, build:react
+  OK. LEFT (documented, not hidden): (1) the crash-recovery journal
+  (`activeRunJournal`) is still single-slot — with concurrent IPC runs
+  it tracks the most recently started run only; the runs list itself
+  records every run. (2) The React window still presents a single
+  transcript, so its composer queue stays; multi-transcript switching
+  is renderer work for a later slice. (3) Live dual-run verification
+  through the GUI belongs to the coordinator's computer-use pass.
