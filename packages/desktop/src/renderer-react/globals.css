@@ -1,0 +1,12 @@
+/* Cascade-layer order: Astryx reset/base must be declared before app styles
+   so unlayered legacy CSS never silently wins (local-astryx playbook). */
+@layer reset, astryx-base, app;
+
+@layer app {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+  }
+}

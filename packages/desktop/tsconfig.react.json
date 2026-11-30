@@ -1,0 +1,1 @@
+{"compilerOptions":{"jsx":"react-jsx","jsxImportSource":"react","noEmit":true,"types":["node"]},"exclude":["node_modules","out","dist"],"extends":"./tsconfig.json","include":["src/renderer-react/**/*.ts","src/renderer-react/**/*.tsx","src/astryx-themes.ts","src/preload/index.ts"]}

@@ -72,3 +72,20 @@ loads or calls a model.
   Deferred within program order (recorded, not skipped): node-pty service
   (Phase 3, with the terminal panel), fs watcher + push status hub (Phase 1,
   with the shell), onboard --check panel (Phase 1 settings shell).
+
+- Phase 0/1 scaffold: DONE 2026-11-30 — React 19 + Astryx 0.7.17 scaffold
+  committed on this branch. Duckets delegated the Astryx call ("do whatever
+  is better", 2026-11-30); Juno approved Astryx (his own pre-planned design
+  system, local-astryx skill) over vanilla React. @vitejs/plugin-react pinned
+  ^5 (latest wants vite ^8; project vite 7.3.6). astryx init + theme add
+  neutral run in packages/desktop (doctor: 22 pass / 0 fail); generated
+  src/astryx-themes.ts + AGENTS.md/GEMINI.md agent docs. New renderer at
+  src/renderer-react (Theme wrapper, live backend + SystemOne status via the
+  existing preload API), built by electron.vite.react.config.ts into
+  out/renderer-react, selected at runtime by GROK_DESKTOP_UI=react in
+  main/window-factory.ts (Solid stays default). tsconfig.react.json splits
+  typechecking (base tsconfig pins jsxImportSource=solid-js; the react vite
+  config also forces esbuild jsxImportSource=react). Verified on the Mac:
+  build:react OK, typecheck + typecheck:react OK, unit 254/254, contract
+  test OK, and the built app launched with GROK_DESKTOP_UI=react
+  (window ready, renderer loaded, zero errors in log).
