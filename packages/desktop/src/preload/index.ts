@@ -1,7 +1,8 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron"
 
 export type BackendStatus = { available: boolean; command: string; version?: string; error?: string }
-export type GrokBuildModelCatalog = { defaultModel?: string; models: string[] }
+export type GrokBuildModelInfo = { id: string; loaded?: boolean; contextLength?: number; maxContextLength?: number; engine?: "lmstudio" }
+export type GrokBuildModelCatalog = { defaultModel?: string; models: string[]; details?: GrokBuildModelInfo[] }
 export type GrokBuildUpdateStatus = { currentVersion: string; latestVersion: string; updateAvailable: boolean; channel: "stable" | "alpha"; error?: string | null }
 export type DesktopUpdatePhase = "idle" | "checking" | "available" | "downloading" | "ready" | "up-to-date" | "unsupported" | "error"
 export type DesktopUpdateState = { phase: DesktopUpdatePhase; currentVersion: string; availableVersion?: string; releaseName?: string; releaseNotes?: string; percent?: number; transferred?: number; total?: number; bytesPerSecond?: number; checkedAt?: number; error?: string }

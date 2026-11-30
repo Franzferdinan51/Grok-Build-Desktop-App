@@ -73,6 +73,7 @@ export function AgentsWindow() {
   const [queue, setQueue] = useState<string[]>([])
   const [draft, setDraft] = useState("")
   const [models, setModels] = useState<string[]>([])
+  const [modelInfo, setModelInfo] = useState<Map<string, { loaded?: boolean; contextLength?: number }>>(new Map())
   const [model, setModel] = useState<string>("")
   const [permission, setPermission] = useState<PermissionRequest | null>(null)
   const [sessionId, setSessionId] = useState<string>("")
@@ -94,6 +95,8 @@ export function AgentsWindow() {
     void refreshSummaries()
     window.api.backend.models().then((c) => {
       setModels(c.models)
+      // Loaded state is display-only: the picker never loads/unloads.
+      setModelInfo(new Map((c.details ?? []).map((d) => [d.id, { loaded: d.loaded, contextLength: d.contextLength }])))
       if (c.defaultModel) setModel(c.defaultModel)
     }).catch(() => {})
     window.api.projects.list().then((p) => { if (p[0]) setWorkspace(p[0].path) }).catch(() => {})
@@ -266,7 +269,11 @@ export function AgentsWindow() {
           />
           <HStack gap={2} align="center">
             <select className="composer-select" aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)}>
-              {models.length === 0 ? <option value="">default</option> : models.map((m) => <option key={m} value={m}>{m}</option>)}
+              {models.length === 0 ? <option value="">default</option> : models.map((m) => {
+                const info = modelInfo.get(m)
+                const ctx = info?.contextLength ? ` · ${info.contextLength >= 1000 ? `${Math.round(info.contextLength / 1000)}k` : info.contextLength} ctx` : ""
+                return <option key={m} value={m}>{`${m}${info?.loaded ? " ● loaded" : ""}${ctx}`}</option>
+              })}
             </select>
             {queue.length > 0 ? <Text type="supporting">{queue.length} queued</Text> : null}
             {running ? <Button label="Stop" icon={<Square size={14} />} variant="destructive" onClick={() => void window.api.backend.cancel()} /> : null}

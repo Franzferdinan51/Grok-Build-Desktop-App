@@ -33,6 +33,7 @@ import { DuckbotMemory } from "./duckbot-memory"
 import { buildBaseArgs, compatibleCliArgs, promptArgsFor } from "./grok-args"
 import { StreamingJsonParser } from "./streaming-json"
 import { runGrokAcp, type GrokAcpPermissionRequest, type GrokAcpPermissionResponse, type GrokAcpSubagentEvent } from "./grok-acp"
+import { mergeLmStudioState, parseLmStudioModels, type GrokBuildModelInfo } from "./lmstudio-models"
 import { reserveActiveRun } from "./active-run-admission"
 import {
   describeOAuthProvider,
@@ -48,9 +49,12 @@ export type GrokBuildStatus =
   | { available: true; command: string; version?: string }
   | { available: false; command: string; error: string }
 
+export type { GrokBuildModelInfo }
 export type GrokBuildModelCatalog = {
   defaultModel?: string
   models: string[]
+  /** Per-model LM Studio loaded state + context, when known (Phase 2). */
+  details?: GrokBuildModelInfo[]
 }
 export type GrokBuildUpdateStatus = { currentVersion: string; latestVersion: string; updateAvailable: boolean; channel: "stable" | "alpha"; error?: string | null }
 
@@ -279,8 +283,9 @@ export class GrokBuildBackend {
   /**
    * Grok Build owns model configuration. `grok models` includes built-in,
    * LM Studio, and other OpenAI-compatible models configured in ~/.grok.
-   * This reads that catalog; it never contacts LM Studio directly or changes
-   * its loaded-model state.
+   * This reads that catalog and merges LM Studio's own read-only
+   * /api/v0/models state (loaded + context) for LM Studio-backed entries;
+   * it never changes LM Studio's loaded-model state.
    */
   async models(): Promise<GrokBuildModelCatalog> {
     const now = Date.now()
@@ -293,7 +298,8 @@ export class GrokBuildBackend {
       try { await this.syncCodexOAuthModels() }
       catch (error) { writeLog("error", `Could not sync OpenAI Codex OAuth models: ${String(error)}`) }
       const { stdout } = await execFileAsync(status.command, ["models"], { timeout: 10_000, env: this.environment() })
-      const catalog = parseGrokModels(stdout)
+      const parsed = parseGrokModels(stdout)
+      const catalog: GrokBuildModelCatalog = { ...parsed, details: await this.modelDetails(parsed.models) }
       getStore().set("grok.lastModelCatalog", catalog)
       this.modelsCache = { data: catalog, expiresAt: now + GrokBuildBackend.MODELS_CACHE_TTL_MS }
       return catalog
@@ -306,6 +312,24 @@ export class GrokBuildBackend {
       this.modelsCache = { data: fallback, expiresAt: now + 5_000 }
       return fallback
     }
+  }
+
+  /**
+   * Merge LM Studio loaded state into the catalog (Phase 2). READ-ONLY:
+   * a single GET of /api/v0/models; this never loads or unloads a model.
+   * Any failure (LM Studio closed, slow, malformed) degrades to
+   * config-known context only, with `loaded` left undefined.
+   */
+  private async modelDetails(models: string[]): Promise<GrokBuildModelInfo[]> {
+    let tables: GrokModelTable[] = []
+    try { tables = parseGrokModelTables(await readFile(join(homedir(), ".grok-local", "config.toml"), "utf8")) }
+    catch { tables = [] }
+    let lmModels: ReturnType<typeof parseLmStudioModels> = []
+    try {
+      const res = await fetch("http://127.0.0.1:1234/api/v0/models", { signal: AbortSignal.timeout(2_500) })
+      if (res.ok) lmModels = parseLmStudioModels(await res.json())
+    } catch { lmModels = [] }
+    return mergeLmStudioState(models, tables, lmModels)
   }
 
   /** Drop the in-memory `models()` cache. Use after CLI path changes etc. */

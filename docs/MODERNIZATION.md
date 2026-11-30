@@ -145,3 +145,17 @@ loads or calls a model.
   NOTED for Phase 4: theme picker is three full-width bars; should be a
   segmented control. Computer session ended explicitly per discipline;
   visual re-check of these fixes happens in the next GUI session.
+
+- Phase 2 remainder — LM Studio loaded-state in the model picker
+  (2026-11-30, branch modernization/phase2-agents): backend `models()`
+  now merges a READ-ONLY `GET http://127.0.0.1:1234/api/v0/models` into
+  the catalog as `details[]` (new pure module `main/lmstudio-models.ts`:
+  parse + merge + tests). A catalog entry is treated as LM Studio-backed
+  when its grok-local `[model.<id>]` table points at 127.0.0.1:1234
+  (aliases resolve through the table's `model` id) or its id matches an
+  LM Studio id directly. Each detail carries `loaded` (only when LM
+  Studio answered — never guessed) and effective context (loaded
+  context when loaded, else max/config). React composer select labels
+  show a loaded marker and context size. The picker NEVER loads or
+  unloads: the only LM Studio call is that GET. Verified: typecheck +
+  typecheck:react OK, unit 259/259, build:react OK.
