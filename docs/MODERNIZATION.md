@@ -330,3 +330,34 @@ Status: QUEUED (Phases 2-remainder merged, 3-6 still ahead of it).
 - Phase 4 item 7 — Settings migration (2026-11-30): the React Settings shell now carries, beyond Appearance (segmented theme control) and Health: a grok-local CLI section (resolved binary path + version + availability, fork update-check status — display only; the override stays an env/classic action, and the copy names grok-local update --check, never the xAI installer), a Providers & endpoints section (providerSecrets.list — label, baseUrl, modelId, key-saved boolean; the IPC never returns secret values and no new secret handling was added — key entry stays classic), LM Studio endpoint/loaded counts, and the desktop app version. Everything without a safe React path is listed in-panel under Still in the classic view (Telegram connect/token + approvals, provider key entry, run defaults incl. allow/deny/tool lists, MoA presets, schedule creation, memory paths/embedding choice, host-control scripts) — one home per setting, no duplication. Verified: typecheck + typecheck:react OK, unit 283/283, build:react OK.
 
 - Phase 4 SUMMARY (2026-11-30, branch modernization/phase4-parity, stacked on modernization/phase3-ide — NOT merged; merges are another agent's): all 7 items shipped as per-item commits. Remaining Phase 4 work, honestly: SystemOne pin WRITE path (needs a safe main-side config writer that preserves the pinned default — deliberately not built), schedule EDIT form (no update IPC), MCP/plugin enable/disable (CLI list surfaces are read-only), React Browser Agent rebuild (out of scope by the honesty rule — Solid surface remains the real one), Telegram write controls in React (token entry intentionally stays classic), per-hunk review items carried from Phase 3, and the coordinator's GUI/computer-use verification pass over every new panel (builds/tests here; no computer use in this thread per instructions).
+
+- Phase 5 (coordinator-run after the dispatched agent stopped on an
+  execution-risk flag before starting; coordinator's own repo access was
+  clean): DONE items — (1) Code-splitting: Workspace/Review/Terminal panels
+  are React.lazy chunks (Terminal 416 KB = xterm, Workspace 1.31 MB =
+  CodeMirror + markdown language-data, Review 7 KB); initial main chunk
+  1.56 MB instead of ~3.3 MB unsplit. (2) Packaging config: asarUnpack for
+  node-pty added to electron-builder.config.ts. (3) Auto-update VERIFIED
+  wired: main/desktop-updater.ts + IPC registered in main/index.ts, publish
+  provider = github Franzferdinan51/Grok-Build-Desktop-App (the fork's own
+  releases, never x.ai); React Settings shows the fork update check.
+  (4) A11y: rail already carried aria-labels/aria-current + nav landmark;
+  added :focus-visible ring. (5) Narrow-window: 1100px agents-grid step
+  added (900/760 steps existed). (6) Docs: README install no longer curls
+  x.ai (grok-local prereq + GROK_DESKTOP_UI note + unsigned-open steps),
+  sign-in step rewritten local-first, config home ~/.grok-local;
+  ARCHITECTURE backend paragraph rewritten (grok-local/ACP/:8766/D1 pair);
+  PROVIDERS config-home refs fixed. (7) PARITY GATE for flipping
+  GROK_DESKTOP_UI=react to default — still missing in React: Browser Agent
+  (full UI is Solid-only), Telegram write controls, MoA/provider secret
+  editing, schedule edit form, per-hunk diff review, multi-tab terminal,
+  SystemOne pin write path, shiki/KaTeX/Mermaid. Default stays Solid until
+  that list clears or Duckets orders the flip.
+- Phase 5 packaging VERIFIED 2026-11-30: first package:mac run failed at
+  codesign (local run auto-discovered the Apple Development identity;
+  codesigning over SSH hits the keychain ACL wall — known fleet issue).
+  Re-run with CSC_IDENTITY_AUTO_DISCOVERY=false + GROK_DESKTOP_REQUIRE_SIGNING=0
+  SUCCEEDED: dist/Grok Build Desktop-0.2.37-mac.dmg + .zip + latest-mac.yml.
+  app.asar.unpacked contains node-pty pty.node + spawn-helper (rwxr-xr-x) —
+  the packaged terminal can spawn. Local package builds must always use the
+  unsigned env; signing stays a CI-with-secrets concern.

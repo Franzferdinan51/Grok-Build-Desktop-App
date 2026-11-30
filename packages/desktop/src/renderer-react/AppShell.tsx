@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, lazy, Suspense } from "react"
 import { Text } from "@astryxdesign/core/Text"
 import { SECTIONS } from "./sections"
 import { useShell, type SectionId } from "./store"
@@ -7,9 +7,9 @@ import { CommandPalette } from "./CommandPalette"
 import { ToastHub } from "./ToastHub"
 import { PlaceholderPanel, RunsPanel, RuntimePanel, ScheduledPanel, SettingsPanel, ExtensionsPanel, MemoryPanel, PlansPanel, BrowserPanel, TelegramPanel } from "./panels"
 import { AgentsWindow } from "./AgentsWindow"
-import { WorkspacePanel } from "./WorkspacePanel"
-import { ReviewPanel } from "./ReviewPanel"
-import { TerminalPanel } from "./TerminalPanel"
+const WorkspacePanel = lazy(() => import("./WorkspacePanel").then((m) => ({ default: m.WorkspacePanel })))
+const ReviewPanel = lazy(() => import("./ReviewPanel").then((m) => ({ default: m.ReviewPanel })))
+const TerminalPanel = lazy(() => import("./TerminalPanel").then((m) => ({ default: m.TerminalPanel })))
 
 function Panel({ section }: { section: SectionId }) {
   switch (section) {
@@ -103,7 +103,7 @@ export function AppShell() {
         </aside>
       ) : null}
       <main className="shell-main">
-        <Panel section={section} />
+        <Suspense fallback={<Text>Loading…</Text>}><Panel section={section} /></Suspense>
       </main>
       <StatusBar />
       <CommandPalette />

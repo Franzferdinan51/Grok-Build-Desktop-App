@@ -17,6 +17,9 @@ const config: Configuration = {
     "out/**/*",
     "!out/**/*.map",
   ],
+  // node-pty is native: its prebuilt binaries (incl. the spawn-helper) must
+  // live outside the asar or the packaged terminal cannot spawn a shell.
+  asarUnpack: ["**/node_modules/node-pty/**"],
   extraResources: [
     { from: "resources/grok-skills", to: "grok-skills" },
     { from: "resources/icon.png", to: "icon.png" },

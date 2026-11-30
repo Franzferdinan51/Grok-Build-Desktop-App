@@ -15,7 +15,7 @@ Electron renderer
 
 ## Backend maintenance
 
-The app targets the upstream [`xai-org/grok-build`](https://github.com/xai-org/grok-build) CLI as its sole coding-agent backend. No desktop-side fork is shipped; users install Grok Build from xAI and the desktop shell resolves whatever `grok` binary is on `PATH` (or the absolute path set via `GROK_BUILD_PATH`).
+The app targets **grok-local** ([`Franzferdinan51/local-grok-cli`](https://github.com/Franzferdinan51/local-grok-cli), the maintained local fork of `xai-org/grok-build`) as its sole coding-agent backend. The desktop resolves the `grok-local` binary (`GROK_LOCAL_PATH` > legacy `GROK_BUILD_PATH` > `~/.local/bin/grok-local` > PATH), talks to it over **ACP** (`grok-local agent stdio`; headless `-p` streaming-json remains an explicit fallback), and reads its home at `~/.grok-local/`. Upstream xAI `grok` and its installers/updaters are never used. SystemOne's decision layer is served by the local shim on **:8766** (D1 pair `d1-2b` / `d1-omni-2b`); LM Studio serves local models on :1234. See `docs/MODERNIZATION.md` for the full program log.
 
 The desktop resolver probes a configured binary or `PATH` candidate with `grok --version`. Tasks use the documented command/stream contract; no fake JSON-RPC layer is introduced.
 
