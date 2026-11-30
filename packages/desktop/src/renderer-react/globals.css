@@ -192,6 +192,19 @@
   .terminal-xterm { flex: 1; min-height: 0; padding: 6px; }
   .log-details { opacity: 0.85; }
   .md pre { overflow-x: auto; }
+  /* Phase 8 rich transcript rendering (shiki / KaTeX / Mermaid). */
+  .md pre.shiki { overflow-x: auto; padding: 10px 12px; border-radius: 8px; font-size: 12.5px; line-height: 1.5; }
+  .md .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+  .md .mermaid-diagram { overflow-x: auto; padding: 8px 0; }
+  .md .mermaid-diagram svg { max-width: 100%; height: auto; }
+  .md .rich-diagram-error {
+    border: 1px solid var(--color-border-danger, #b3382e);
+    color: var(--color-text-danger, #e5534b);
+    border-radius: 8px;
+    padding: 6px 10px;
+    margin: 6px 0;
+    font-size: 12.5px;
+  }
   @media (max-width: 1100px) { .agents-grid { grid-template-columns: 200px 1fr 180px; } }
   @media (max-width: 900px) { .agents-inspector { display: none; } .agents-grid { grid-template-columns: 200px 1fr; } }
   :focus-visible { outline: 2px solid var(--color-border-focus, #8da6ff); outline-offset: 1px; }
