@@ -13,7 +13,7 @@
 // Checks are read-only: version / update --check / models / inspect.
 // Nothing here loads, unloads, or calls a model.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -21,12 +21,17 @@ import { join } from "node:path";
 const candidates = [
   process.env.GROK_LOCAL_PATH,
   join(homedir(), ".local", "bin", "grok-local"),
-  "grok-local", // PATH lookup via execFileSync
+  join(homedir(), ".local", "bin", "grok-local.exe"),
+  "grok-local", // PATH lookup
 ].filter(Boolean);
 
+// A candidate only counts if it actually executes — a bare PATH name must be
+// probed, otherwise a missing binary looks like surface drift instead of SKIP.
 let bin = null;
 for (const c of candidates) {
-  if (c === "grok-local" || existsSync(c)) { bin = c; break; }
+  if (c !== "grok-local" && !existsSync(c)) continue;
+  const probe = spawnSync(c, ["version", "--json"], { encoding: "utf8", timeout: 15_000 });
+  if (!probe.error && probe.status === 0) { bin = c; break; }
 }
 
 if (!bin) {
