@@ -219,6 +219,91 @@ loads or calls a model.
   recovery journal for concurrent runs, deleting the Solid chat at
   full parity.
 
+- Phase 3 item 1 — file tree (2026-11-30, branch modernization/phase3-ide,
+  stacked on phase2-agents): new `workspace:tree` IPC backed by
+  `listWorkspaceTree` in main/workspace-tools.ts — recursive listing that
+  includes directories, reusing the existing confinement rules (ignored
+  dirs pruned, symlinks never followed, depth cap 12, 4000-entry cap).
+  React Workspace panel is now a real tree: folders expand/collapse,
+  file icons by extension (pure `renderer-react/file-tree.ts` + tests),
+  git status decorations (letter badges) from the existing
+  `workspace:git-changes` IPC, click a file to open it in the editor
+  host. Verified: typecheck + typecheck:react OK, unit 272/272,
+  build:react OK.
+
+- Phase 3 item 2 — CodeMirror 6 editor tabs (2026-11-30): EditorTabs
+  replaced the read-only file view in the React Workspace panel.
+  Deps added: codemirror 6 + @codemirror/{state,view,language,commands,
+  lang-javascript,lang-json,lang-markdown,lang-css,lang-html,lang-python,
+  lang-rust,theme-one-dark}. Tabbed editing with dirty dots (documents
+  live in refs — no re-render per keystroke), Cmd/Ctrl+S saves via the
+  existing `workspace:write` IPC, breadcrumb path display, language by
+  extension (pure `editor-lang.ts` + tests; unknown types edit as plain
+  text), oneDark in dark mode / CodeMirror light default in light mode,
+  both tied to the shell's Astryx theme mode. The Solid renderer's
+  textarea editor is untouched. Verified: typecheck:react OK, unit
+  273/273, build:react OK.
+
+- Phase 3 item 3 — Diff Review panel (2026-11-30): Review section is
+  now real in the React shell. Per-file list from the existing
+  `workspace:git-changes` IPC, unified diff from `workspace:git-diff`
+  rendered by a small hand parser (pure `renderer-react/diff-parse.ts`
+  + tests: line classification + +/- counts, red/green/hunk styling).
+  ACCEPT/REJECT SEMANTICS (honest): per-hunk staging was NOT shipped —
+  `git apply --cached` hunk extraction is fragile against the synthetic
+  untracked-file diffs main generates, so the panel ships the safe
+  per-file path through the existing `workspace:git-action` IPC:
+  Stage = accept the whole file into the git index, Unstage = remove
+  it from the index (working tree untouched), Discard = drop working-
+  tree changes (confirm-guarded; main refuses untracked files). The
+  UI copy states this plainly. Remaining: per-hunk accept/reject,
+  split diff view, commit box. Verified: typecheck:react OK, unit
+  tests pass, build:react OK (counts in the phase summary).
+
+- Phase 3 item 4 — terminal (2026-11-30): xterm.js panel (Terminal
+  section) backed by a new main-process PtyService (`pty:create/write/
+  resize/kill` IPC + `pty:data`/`pty:exit` events, workspace cwd,
+  shell from $SHELL). node-pty 1.1.0 WORKS here — verified by spawning
+  zsh under Electron's own Node (ELECTRON_RUN_AS_NODE) and reading back
+  its output — after fixing the one real blocker: pnpm installs the
+  prebuilt `spawn-helper` without its exec bit, so spawns failed with
+  "posix_spawnp failed"; `scripts/fix-node-pty.mjs` (postinstall)
+  restores +x durably. If node-pty ever fails to load/spawn, the
+  service falls back to a child_process pipe shell and the panel header
+  says so honestly ("pipe-shell fallback (no PTY)"). v1 is a single
+  session. Remaining: multiple terminal tabs, terminal in the shell's
+  bottom panel area (it is a full section today), node-pty asarUnpack
+  packaging check in Phase 5. Verified: typecheck + typecheck:react
+  OK, unit tests pass, build:react OK (counts in the phase summary).
+
+- Phase 3 item 5 — fs watcher (2026-11-30): new main-side
+  `WorkspaceWatcher` (main/workspace-watcher.ts + tests): one recursive
+  fs.watch on the open workspace, raw events coalesced through a
+  250 ms debounce (pure `createDebouncer`, unit-tested, plus a real
+  temp-dir watch test), emitting `workspace:changed` via IPC
+  (`workspace:watch`/`workspace:unwatch` in preload). The React
+  Workspace panel (tree + git decorations) and Review panel subscribe
+  and refresh on it, so agent edits invalidate live without a manual
+  refresh. A missing/unwatchable root disables watching silently;
+  manual refresh buttons remain. Also in this commit: PtyService's
+  constructor rewritten without TS parameter properties (the
+  strip-types unit runner rejects them — same fix applied to the
+  watcher after its first test run caught it). Verified: typecheck +
+  typecheck:react OK, unit 278/278, build:react OK.
+
+- Phase 3 SUMMARY (2026-11-30, branch modernization/phase3-ide,
+  stacked on modernization/phase2-agents — NOT merged; PRs #8/#9 are
+  another agent's to merge): IDE trio shipped — file tree, CodeMirror
+  editor tabs, diff Review, xterm/node-pty terminal, fs-watcher
+  invalidation. Remaining Phase 3 work, honestly: per-hunk
+  accept/reject in Review, split diff view + commit box, multiple
+  terminal tabs + terminal as a bottom panel (it is a full section
+  today), file-tree context-menu CRUD + rename, editor find/replace
+  UI (CodeMirror's built-in search panel ships with basicSetup but
+  was not separately verified), node-pty asarUnpack packaging check
+  (Phase 5), and the coordinator's GUI/computer-use verification pass
+  over every new surface.
+
 ## Phase 7 — final research pass (added by Duckets, 2026-11-30 16:07 ET)
 
 Runs ONLY after Phases 0-6 are finished and verified. Online research for:

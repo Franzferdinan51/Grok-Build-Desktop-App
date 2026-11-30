@@ -17,7 +17,7 @@ import { readSessionPlan } from "./grok-session-files"
 import { BrowserManager } from "./browser-manager"
 import { addSchedule, listSchedules, onScheduleEvent, removeSchedule, runScheduleNow, toggleSchedule, type NewSchedule } from "./scheduled-tasks"
 import { addCustomProvider, listProviderSecrets, removeCustomProvider, removeProviderSecret, saveProviderSecret, saveProviderSettings, testProvider } from "./model-secrets"
-import { applyGitFileAction, createGitWorktree, gitBranches, gitChangedFiles, gitFileDiff, gitWorktrees, listWorkspaceFiles, readWorkspaceFile, runWorkspaceCommand, writeWorkspaceFile } from "./workspace-tools"
+import { applyGitFileAction, createGitWorktree, gitBranches, gitChangedFiles, gitFileDiff, gitWorktrees, listWorkspaceFiles, listWorkspaceTree, readWorkspaceFile, runWorkspaceCommand, writeWorkspaceFile } from "./workspace-tools"
 import { PreviewServer } from "./preview-server"
 import { exportConversation, getConversation, listConversationSummaries, listConversations, saveConversation, searchConversations, type StoredChatThread } from "./conversation-store"
 import { DuckbotMemory } from "./duckbot-memory"
@@ -26,6 +26,8 @@ import { isRendererForbiddenStoreKey } from "./store-guard"
 import { normalizeDesktopNotification } from "./desktop-notifications"
 import { permissionResponse, type GrokAcpPermissionOption, type GrokAcpPermissionResponse } from "./grok-acp"
 import { systemOneStatus } from "./systemone-status"
+import { PtyService } from "./pty-service"
+import { WorkspaceWatcher } from "./workspace-watcher"
 
 type Deps = {
   backend: () => GrokBuildBackend
@@ -290,6 +292,18 @@ export function registerIpcHandlers(deps: Deps): void {
     if (existing) return inspectProject(existing)
     return addProject(path)
   })
+  ipcMain.handle("workspace:tree", (_event, root: string) => listWorkspaceTree(root))
+  const ptyService = new PtyService(
+    (id, data) => deps.getMainWindow()?.webContents.send("pty:data", { id, data }),
+    (id, exitCode) => deps.getMainWindow()?.webContents.send("pty:exit", { id, exitCode }),
+  )
+  ipcMain.handle("pty:create", (_event, cwd: string, cols?: number, rows?: number) => ptyService.create(typeof cwd === "string" ? cwd : "", cols, rows))
+  ipcMain.handle("pty:write", (_event, id: string, data: string) => { if (typeof id === "string" && typeof data === "string") ptyService.write(id, data) })
+  ipcMain.handle("pty:resize", (_event, id: string, cols: number, rows: number) => { if (typeof id === "string") ptyService.resize(id, Number(cols) || 0, Number(rows) || 0) })
+  ipcMain.handle("pty:kill", (_event, id: string) => { if (typeof id === "string") ptyService.kill(id) })
+  const workspaceWatcher = new WorkspaceWatcher((root) => deps.getMainWindow()?.webContents.send("workspace:changed", { root }))
+  ipcMain.handle("workspace:watch", (_event, root: string) => (typeof root === "string" ? workspaceWatcher.watch(root) : false))
+  ipcMain.handle("workspace:unwatch", () => workspaceWatcher.close())
   ipcMain.handle("workspace:files", (_event, root: string) => listWorkspaceFiles(root))
   ipcMain.handle("workspace:read", (_event, root: string, path: string) => readWorkspaceFile(root, path))
   ipcMain.handle("workspace:write", (_event, root: string, path: string, content: string) => writeWorkspaceFile(root, path, content))
