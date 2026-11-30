@@ -9,12 +9,14 @@ import { PlaceholderPanel, RunsPanel, ScheduledPanel, SettingsPanel, SkillsPanel
 import { AgentsWindow } from "./AgentsWindow"
 import { WorkspacePanel } from "./WorkspacePanel"
 import { ReviewPanel } from "./ReviewPanel"
+import { TerminalPanel } from "./TerminalPanel"
 
 function Panel({ section }: { section: SectionId }) {
   switch (section) {
     case "agents": return <AgentsWindow />
     case "workspace": return <WorkspacePanel />
     case "review": return <ReviewPanel />
+    case "terminal": return <TerminalPanel />
     case "runs": return <RunsPanel />
     case "skills": return <SkillsPanel />
     case "scheduled": return <ScheduledPanel />

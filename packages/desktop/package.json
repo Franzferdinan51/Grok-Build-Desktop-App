@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Grok Build Desktop App — local-first AI coding with Grok CLI",
+  "description": "Grok Build Desktop App \u2014 local-first AI coding with Grok CLI",
   "homepage": "https://github.com/Franzferdinan51/Grok-Build-Desktop-App",
   "author": {
     "name": "Grok Build Desktop",
@@ -29,7 +29,8 @@
     "astryx": "node node_modules/@astryxdesign/cli/clients/cli/bin/astryx.mjs",
     "dev:react": "electron-vite dev --config electron.vite.react.config.ts",
     "build:react": "electron-vite build --config electron.vite.react.config.ts",
-    "typecheck:react": "tsc --noEmit -p tsconfig.react.json"
+    "typecheck:react": "tsc --noEmit -p tsconfig.react.json",
+    "postinstall": "node scripts/fix-node-pty.mjs"
   },
   "main": "./out/main/index.js",
   "dependencies": {
@@ -52,6 +53,8 @@
     "@solidjs/router": "^0.15.4",
     "@stylexjs/stylex": "^0.19.2",
     "@tanstack/react-virtual": "^3.14.31",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "codemirror": "^6.0.2",
     "dompurify": "^3.4.12",
     "electron-context-menu": "^4.1.2",
@@ -61,6 +64,7 @@
     "electron-window-state": "^5.0.3",
     "lucide-react": "^1.84.0",
     "marked": "^18.0.6",
+    "node-pty": "^1.1.0",
     "playwright": "^1.61.1",
     "react": "^19",
     "react-dom": "^19",

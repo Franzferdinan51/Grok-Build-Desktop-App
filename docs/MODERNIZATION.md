@@ -260,6 +260,22 @@ loads or calls a model.
   split diff view, commit box. Verified: typecheck:react OK, unit
   tests pass, build:react OK (counts in the phase summary).
 
+- Phase 3 item 4 — terminal (2026-11-30): xterm.js panel (Terminal
+  section) backed by a new main-process PtyService (`pty:create/write/
+  resize/kill` IPC + `pty:data`/`pty:exit` events, workspace cwd,
+  shell from $SHELL). node-pty 1.1.0 WORKS here — verified by spawning
+  zsh under Electron's own Node (ELECTRON_RUN_AS_NODE) and reading back
+  its output — after fixing the one real blocker: pnpm installs the
+  prebuilt `spawn-helper` without its exec bit, so spawns failed with
+  "posix_spawnp failed"; `scripts/fix-node-pty.mjs` (postinstall)
+  restores +x durably. If node-pty ever fails to load/spawn, the
+  service falls back to a child_process pipe shell and the panel header
+  says so honestly ("pipe-shell fallback (no PTY)"). v1 is a single
+  session. Remaining: multiple terminal tabs, terminal in the shell's
+  bottom panel area (it is a full section today), node-pty asarUnpack
+  packaging check in Phase 5. Verified: typecheck + typecheck:react
+  OK, unit tests pass, build:react OK (counts in the phase summary).
+
 ## Phase 7 — final research pass (added by Duckets, 2026-11-30 16:07 ET)
 
 Runs ONLY after Phases 0-6 are finished and verified. Online research for:
