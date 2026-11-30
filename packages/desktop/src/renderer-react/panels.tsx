@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
 import { VStack } from "@astryxdesign/core/VStack"
+import { HStack } from "@astryxdesign/core/HStack"
 import { Heading } from "@astryxdesign/core/Heading"
 import { Text } from "@astryxdesign/core/Text"
 import { Card } from "@astryxdesign/core/Card"
@@ -181,12 +182,136 @@ export function SettingsPanel() {
       <Heading level={1}>Settings</Heading>
       <VStack gap={2}>
         <Heading level={2}>Appearance</Heading>
-        <Text type="supporting">Astryx neutral theme mode. Full settings migration lands in Phase 4.</Text>
-        {(["system", "light", "dark"] as ThemeMode[]).map((m) => (
-          <Button key={m} label={`Theme: ${m}${themeMode === m ? " ✓" : ""}`} variant={themeMode === m ? "primary" : "secondary"} onClick={() => setThemeMode(m)} />
-        ))}
+        <Text type="supporting">Astryx neutral theme mode.</Text>
+        <HStack gap={1} role="group" aria-label="Theme mode">
+          {(["system", "light", "dark"] as ThemeMode[]).map((m) => (
+            <Button key={m} label={m} variant={themeMode === m ? "primary" : "secondary"} aria-pressed={themeMode === m} onClick={() => setThemeMode(m)} />
+          ))}
+        </HStack>
       </VStack>
       <HealthPanel />
+    </VStack>
+  )
+}
+
+/** Shape of ~/.grok-local/systemone-last-route.json as written by grok-local. */
+type LastRoute = {
+  ts?: number
+  tier?: string
+  routed_effort?: string
+  thinking_applied?: string
+  thinking_mode?: string
+  model_selection?: string
+  model_advisory?: string | null
+  model_selected?: string | null
+  second_opinion?: unknown
+  d1_decision?: unknown
+  confidence?: number
+  source?: string
+  model_ranking?: string[]
+  uncertain?: boolean
+  prune_note?: string | null
+  route_error?: string | null
+}
+
+function routeRow(label: string, value: string) {
+  return (
+    <HStack key={label} gap={2}>
+      <Text weight="semibold">{label}</Text>
+      <Text>{value}</Text>
+    </HStack>
+  )
+}
+
+/**
+ * SystemOne / D1 panel (Phase 4, item 1). Read-only by design: the pins
+ * live in ~/.grok-local/config.toml [systemone] and this panel never
+ * writes them — model_selection stays pinned unless Duckets edits the
+ * config himself. Data is the existing systemone:status IPC only.
+ */
+export function RuntimePanel() {
+  const [status, setStatus] = useState<Awaited<ReturnType<typeof window.api.systemone.status>> | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const refresh = useCallback(async () => {
+    try {
+      setStatus(await window.api.systemone.status())
+      setError(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }, [])
+  useEffect(() => { void refresh() }, [refresh])
+
+  const route = (status?.lastDecision ?? null) as LastRoute | null
+
+  return (
+    <VStack gap={4} padding={6}>
+      <HStack gap={3} align="center">
+        <Heading level={1}>Runtime — SystemOne / D1</Heading>
+        <Button label="Refresh" icon={<RefreshCw size={14} />} onClick={() => void refresh()} />
+      </HStack>
+      {error ? <Text>Probe failed — {error}</Text> : null}
+      {!status && !error ? <Text>Probing…</Text> : null}
+      {status ? (
+        <>
+          <Card padding={4} variant={status.shimHealthy ? "green" : "red"}>
+            <VStack gap={2}>
+              <Heading level={2}>Decision shim</Heading>
+              {routeRow("Health", status.shimHealthy ? "healthy" : "down")}
+              {routeRow("URL", status.shimUrl)}
+              <Text type="supporting">The shim is a local HTTP service (SystemOne). This panel only reads its /healthz liveness — it never calls a decision endpoint or a model.</Text>
+            </VStack>
+          </Card>
+          <Card padding={4}>
+            <VStack gap={2}>
+              <Heading level={2}>D1 decision pair</Heading>
+              {routeRow("Decision model", status.decisionModel)}
+              {routeRow("Fast model", status.fastModel)}
+              <Text type="supporting">The pair (d1-2b / d1-omni-2b) is a grok-local constant; the shim health endpoint does not report it.</Text>
+            </VStack>
+          </Card>
+          <Card padding={4}>
+            <VStack gap={2}>
+              <Heading level={2}>Pins (read-only)</Heading>
+              {routeRow("model_selection", status.modelSelection)}
+              {routeRow("thinking", status.thinking)}
+              <Text type="supporting">
+                Pins are read from ~/.grok-local/config.toml [systemone] and shown read-only. To change them, edit that file
+                (model_selection = "pinned" | "auto"; thinking = "auto" or a level) and restart grok-local. There is no write
+                path from this UI on purpose: model_selection stays pinned by default and auto is advisory only — it never
+                loads or unloads models.
+              </Text>
+            </VStack>
+          </Card>
+          <Card padding={4}>
+            <VStack gap={2}>
+              <Heading level={2}>Last decision / route evidence</Heading>
+              {route ? (
+                <>
+                  {route.ts ? routeRow("When", new Date(route.ts * 1000).toLocaleString()) : null}
+                  {routeRow("Source", route.source ?? "—")}
+                  {routeRow("Tier / routed effort", `${route.tier ?? "—"} / ${route.routed_effort ?? "—"}`)}
+                  {routeRow("Thinking applied", `${route.thinking_applied ?? "—"} (mode ${route.thinking_mode ?? "—"})`)}
+                  {routeRow("Model selection", route.model_selection ?? "—")}
+                  {route.model_advisory ? routeRow("Advisory model", route.model_advisory) : null}
+                  {route.model_selected ? routeRow("Selected model", route.model_selected) : null}
+                  {typeof route.confidence === "number" ? routeRow("Confidence", route.confidence.toFixed(3)) : null}
+                  {routeRow("Uncertain", route.uncertain ? "yes — /decide tie-break eligible" : "no")}
+                  {route.model_ranking?.length ? routeRow("Ranking", route.model_ranking.join(", ")) : null}
+                  {route.d1_decision != null ? routeRow("/decide tie-break", typeof route.d1_decision === "string" ? route.d1_decision : JSON.stringify(route.d1_decision)) : null}
+                  {route.second_opinion != null ? routeRow("Second opinion", typeof route.second_opinion === "string" ? route.second_opinion : JSON.stringify(route.second_opinion)) : null}
+                  {route.prune_note ? routeRow("Prune note", route.prune_note) : null}
+                  {route.route_error ? routeRow("Route error", route.route_error) : null}
+                  <Text type="supporting">Evidence from ~/.grok-local/systemone-last-route.json — the last route the CLI recorded. The /decide tie-break fires in-loop only when the router is uncertain and thinking is auto; when no tie-break ran, the fields above say so rather than inventing one.</Text>
+                </>
+              ) : (
+                <Text type="supporting">No route evidence file yet (~/.grok-local/systemone-last-route.json). It appears after grok-local routes a run through SystemOne.</Text>
+              )}
+            </VStack>
+          </Card>
+        </>
+      ) : null}
     </VStack>
   )
 }
