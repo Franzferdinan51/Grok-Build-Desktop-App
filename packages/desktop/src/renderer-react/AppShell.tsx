@@ -7,10 +7,12 @@ import { CommandPalette } from "./CommandPalette"
 import { ToastHub } from "./ToastHub"
 import { PlaceholderPanel, RunsPanel, ScheduledPanel, SettingsPanel, SkillsPanel } from "./panels"
 import { AgentsWindow } from "./AgentsWindow"
+import { WorkspacePanel } from "./WorkspacePanel"
 
 function Panel({ section }: { section: SectionId }) {
   switch (section) {
     case "agents": return <AgentsWindow />
+    case "workspace": return <WorkspacePanel />
     case "runs": return <RunsPanel />
     case "skills": return <SkillsPanel />
     case "scheduled": return <ScheduledPanel />

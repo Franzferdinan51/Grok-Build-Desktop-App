@@ -219,6 +219,18 @@ loads or calls a model.
   recovery journal for concurrent runs, deleting the Solid chat at
   full parity.
 
+- Phase 3 item 1 — file tree (2026-11-30, branch modernization/phase3-ide,
+  stacked on phase2-agents): new `workspace:tree` IPC backed by
+  `listWorkspaceTree` in main/workspace-tools.ts — recursive listing that
+  includes directories, reusing the existing confinement rules (ignored
+  dirs pruned, symlinks never followed, depth cap 12, 4000-entry cap).
+  React Workspace panel is now a real tree: folders expand/collapse,
+  file icons by extension (pure `renderer-react/file-tree.ts` + tests),
+  git status decorations (letter badges) from the existing
+  `workspace:git-changes` IPC, click a file to open it in the editor
+  host. Verified: typecheck + typecheck:react OK, unit 272/272,
+  build:react OK.
+
 ## Phase 7 — final research pass (added by Duckets, 2026-11-30 16:07 ET)
 
 Runs ONLY after Phases 0-6 are finished and verified. Online research for:

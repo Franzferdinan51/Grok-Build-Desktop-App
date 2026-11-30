@@ -97,6 +97,36 @@ export async function listWorkspaceFiles(root: string, limit = 1500): Promise<Wo
   }
   await walk(canonicalRoot, 0); return output.sort((a, b) => a.path.localeCompare(b.path))
 }
+export type WorkspaceTreeEntry = { path: string; name: string; type: "file" | "dir"; size?: number }
+/** Recursive workspace listing including directories (Phase 3 file tree).
+ * Same confinement/ignore/symlink rules as listWorkspaceFiles: ignored dirs
+ * are pruned, symlinks are never followed, depth capped at 12, entries
+ * capped so a huge tree cannot stall the renderer. */
+export async function listWorkspaceTree(root: string, limit = 4000): Promise<WorkspaceTreeEntry[]> {
+  const canonicalRoot = await realpath(root); const output: WorkspaceTreeEntry[] = []
+  async function walk(directory: string, depth: number): Promise<void> {
+    if (output.length >= limit) return
+    let entries
+    try { entries = await readdir(directory, { withFileTypes: true }) } catch { return }
+    entries.sort((a, b) => a.name.localeCompare(b.name))
+    for (const entry of entries) {
+      if (output.length >= limit) return
+      if (ignored.has(entry.name) || entry.name.startsWith(".DS_")) continue
+      if (entry.isSymbolicLink()) continue
+      const path = resolve(directory, entry.name)
+      const rel = relative(canonicalRoot, path)
+      if (entry.isDirectory()) {
+        output.push({ path: rel, name: entry.name, type: "dir" })
+        if (depth < 12) await walk(path, depth + 1)
+      } else if (entry.isFile()) {
+        let info
+        try { info = await stat(path) } catch { continue }
+        output.push({ path: rel, name: entry.name, type: "file", size: info.size })
+      }
+    }
+  }
+  await walk(canonicalRoot, 0); return output
+}
 export async function readWorkspaceFile(root: string, path: string): Promise<string> { return readFile(await safePath(root, path), "utf8") }
 export async function writeWorkspaceFile(root: string, path: string, content: string): Promise<void> { await writeFile(await safeWritePath(root, path), content, "utf8") }
 // Strip ANSI color/escape sequences from command output so the terminal pane

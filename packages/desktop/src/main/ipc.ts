@@ -17,7 +17,7 @@ import { readSessionPlan } from "./grok-session-files"
 import { BrowserManager } from "./browser-manager"
 import { addSchedule, listSchedules, onScheduleEvent, removeSchedule, runScheduleNow, toggleSchedule, type NewSchedule } from "./scheduled-tasks"
 import { addCustomProvider, listProviderSecrets, removeCustomProvider, removeProviderSecret, saveProviderSecret, saveProviderSettings, testProvider } from "./model-secrets"
-import { applyGitFileAction, createGitWorktree, gitBranches, gitChangedFiles, gitFileDiff, gitWorktrees, listWorkspaceFiles, readWorkspaceFile, runWorkspaceCommand, writeWorkspaceFile } from "./workspace-tools"
+import { applyGitFileAction, createGitWorktree, gitBranches, gitChangedFiles, gitFileDiff, gitWorktrees, listWorkspaceFiles, listWorkspaceTree, readWorkspaceFile, runWorkspaceCommand, writeWorkspaceFile } from "./workspace-tools"
 import { PreviewServer } from "./preview-server"
 import { exportConversation, getConversation, listConversationSummaries, listConversations, saveConversation, searchConversations, type StoredChatThread } from "./conversation-store"
 import { DuckbotMemory } from "./duckbot-memory"
@@ -290,6 +290,7 @@ export function registerIpcHandlers(deps: Deps): void {
     if (existing) return inspectProject(existing)
     return addProject(path)
   })
+  ipcMain.handle("workspace:tree", (_event, root: string) => listWorkspaceTree(root))
   ipcMain.handle("workspace:files", (_event, root: string) => listWorkspaceFiles(root))
   ipcMain.handle("workspace:read", (_event, root: string, path: string) => readWorkspaceFile(root, path))
   ipcMain.handle("workspace:write", (_event, root: string, path: string, content: string) => writeWorkspaceFile(root, path, content))
