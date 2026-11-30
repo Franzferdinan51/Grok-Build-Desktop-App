@@ -28,6 +28,9 @@ import { permissionResponse, type GrokAcpPermissionOption, type GrokAcpPermissio
 import { systemOneStatus } from "./systemone-status"
 import { PtyService } from "./pty-service"
 import { WorkspaceWatcher } from "./workspace-watcher"
+import { execFile } from "child_process"
+import { promisify } from "util"
+import { dedupeHooks, grokMemorySummary, listAgentflowPlans, listBundled, parseInspectHooks, parseMcpList, parsePluginList } from "./parity-panels"
 
 type Deps = {
   backend: () => GrokBuildBackend
@@ -344,6 +347,39 @@ export function registerIpcHandlers(deps: Deps): void {
     previousPreviewScreenshot = screenshotPath
     return { ...page, screenshotPath }
   })
+
+
+  // Phase 4 parity panels — READ-ONLY. Each CLI call is a documented
+  // grok-local subcommand run directly (not via backend.runTool, which
+  // refuses to run while an agent run is active; these listings must
+  // stay available during runs and never mutate anything).
+  const execFileAsync = promisify(execFile)
+  const parityCli = async (args: string[]): Promise<string> => {
+    const status = await deps.backend().status()
+    if (!status.available) throw new Error(status.error ?? "grok-local unavailable")
+    const { stdout, stderr } = await execFileAsync(status.command, args, { timeout: 20_000, maxBuffer: 5_000_000 })
+    return `${stdout}\n${stderr}`
+  }
+  ipcMain.handle("parity:extensions", async () => {
+    const errors: { mcp?: string; plugins?: string; hooks?: string } = {}
+    const attempt = async (key: keyof typeof errors, args: string[]) => {
+      try { return await parityCli(args) } catch (e) { errors[key] = e instanceof Error ? e.message : String(e); return "" }
+    }
+    const [mcpText, pluginText, inspectText] = await Promise.all([
+      attempt("mcp", ["mcp", "list"]),
+      attempt("plugins", ["plugin", "list"]),
+      attempt("hooks", ["inspect", "--json"]),
+    ])
+    return {
+      mcp: parseMcpList(mcpText),
+      plugins: parsePluginList(pluginText),
+      hooks: dedupeHooks(parseInspectHooks(inspectText)),
+      bundled: listBundled(),
+      errors,
+    }
+  })
+  ipcMain.handle("parity:plans", () => listAgentflowPlans())
+  ipcMain.handle("parity:grok-memory", () => grokMemorySummary())
 
   ipcMain.handle("store:get", (_event, key: string) => {
     if (isRendererForbiddenStoreKey(key)) throw new Error("Telegram credentials are not readable from the renderer")

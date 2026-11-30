@@ -76,6 +76,15 @@ export type DuckbotMemoryHealth = DuckbotMemoryStatus & { checkedAt: number; sta
 export type BrowserAgentStatus = { running: boolean; url?: string; title?: string }
 export type BrowserAgentSnapshot = { url: string; title: string; text: string; html: string; viewport: { width: number; height: number }; links: { text: string; href: string }[]; controls: { index: number; tag: string; type: string | null; label: string; disabled: boolean }[]; screenshotPath: string }
 
+
+export type ParityMcpServer = { name: string; target: string; scope?: string }
+export type ParityPlugin = { id: string; name: string; source: string }
+export type ParityHook = { event: string; hookType: string; target: string; status: string }
+export type ParityBundled = { name: string; kind: "agent" | "persona" | "role" | "workflow" }
+export type ParityExtensions = { mcp: ParityMcpServer[]; plugins: ParityPlugin[]; hooks: ParityHook[]; bundled: ParityBundled[]; errors: { mcp?: string; plugins?: string; hooks?: string } }
+export type ParityPlan = { id: string; title: string; updatedAt: number }
+export type ParityGrokMemory = { files: { name: string; size: number; updatedAt: number }[]; headings: string[]; memoryV2Entries: number }
+
 export type ElectronAPI = {
   backend: {
     status: () => Promise<BackendStatus>
@@ -130,6 +139,7 @@ export type ElectronAPI = {
   systemone: { status: () => Promise<{ shimHealthy: boolean; shimUrl: string; decisionModel: string; fastModel: string; modelSelection: string; thinking: string; lastDecision: unknown }> }
   hostControls: { browserStatus: () => Promise<HostControlResult>; browserOpen: (url: string) => Promise<HostControlResult>; desktopStatus: () => Promise<HostControlResult> }
   browserAgent: { status: () => Promise<BrowserAgentStatus>; nav: (url: string) => Promise<{ ok: boolean; url: string; title: string }>; snapshot: () => Promise<BrowserAgentSnapshot>; click: (selector: string) => Promise<{ ok: boolean; error?: string }>; type: (selector: string, text: string) => Promise<{ ok: boolean; error?: string }>; screenshot: () => Promise<{ ok: boolean; path: string; error?: string }>; saveScreenshot: (dataUrl: string) => Promise<string>; stop: () => Promise<void> }
+  parity: { extensions: () => Promise<ParityExtensions>; plans: () => Promise<ParityPlan[]>; grokMemory: () => Promise<ParityGrokMemory> }
   store: { get: <T = unknown>(key: string) => Promise<T>; set: <T = unknown>(key: string, value: T) => Promise<void>; delete: (key: string) => Promise<void> }
   window: { minimize: () => void; maximize: () => void; close: () => void }
   app: {
@@ -217,6 +227,7 @@ const api: ElectronAPI = {
   systemone: { status: () => ipcRenderer.invoke("systemone:status") },
   hostControls: { browserStatus: () => ipcRenderer.invoke("host-controls:browser-status"), browserOpen: (url) => ipcRenderer.invoke("host-controls:browser-open", url), desktopStatus: () => ipcRenderer.invoke("host-controls:desktop-status") },
   browserAgent: { status: () => ipcRenderer.invoke("browser:status"), nav: (url) => ipcRenderer.invoke("browser:nav", url), snapshot: () => ipcRenderer.invoke("browser:snapshot"), click: (selector) => ipcRenderer.invoke("browser:click", selector), type: (selector, text) => ipcRenderer.invoke("browser:type", selector, text), screenshot: () => ipcRenderer.invoke("browser:screenshot"), saveScreenshot: (dataUrl) => ipcRenderer.invoke("browser:save-screenshot", dataUrl), stop: () => ipcRenderer.invoke("browser:stop") },
+  parity: { extensions: () => ipcRenderer.invoke("parity:extensions"), plans: () => ipcRenderer.invoke("parity:plans"), grokMemory: () => ipcRenderer.invoke("parity:grok-memory") },
   store: { get: <T = unknown>(key: string) => ipcRenderer.invoke("store:get", key) as Promise<T>, set: <T = unknown>(key: string, value: T) => ipcRenderer.invoke("store:set", key, value), delete: (key) => ipcRenderer.invoke("store:delete", key) },
   window: { minimize: () => ipcRenderer.invoke("window:minimize"), maximize: () => ipcRenderer.invoke("window:maximize"), close: () => ipcRenderer.invoke("window:close") },
   app: {
