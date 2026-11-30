@@ -632,3 +632,92 @@ export function BrowserPanel() {
     </VStack>
   )
 }
+
+/**
+ * Agent (Telegram) section (Phase 4, item 6) — the old combined Agent
+ * settings split into three honest cards, all fed by existing IPC:
+ *  - Remote Agent: telegram:status (connection, bot identity, polling).
+ *    hasToken is a boolean in the payload; the token itself is never
+ *    exposed to the renderer and never displayed.
+ *  - Automation: the agent-option fields the same status payload
+ *    carries (auto-approve, mention gating, reactions, notifications).
+ *  - Memory: memory:status for the long-term memory the remote agent
+ *    recalls from (full detail lives in the Memory section).
+ * Controls that need write IPC beyond status (connect/disconnect,
+ * chat approvals) stay in the classic UI for now; the cards say so.
+ */
+export function TelegramPanel() {
+  const [tg, setTg] = useState<Awaited<ReturnType<typeof window.api.telegram.status>> | null>(null)
+  const [mem, setMem] = useState<Awaited<ReturnType<typeof window.api.memory.status>> | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const refresh = useCallback(async () => {
+    try { setTg(await window.api.telegram.status()); setError(null) } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+    try { setMem(await window.api.memory.status()) } catch { setMem(null) }
+  }, [])
+  useEffect(() => {
+    void refresh()
+    const off = window.api.telegram.onChange(() => { void refresh() })
+    return off
+  }, [refresh])
+  const yn = (v: boolean | undefined) => (v === undefined ? "—" : v ? "yes" : "no")
+  return (
+    <VStack gap={4} padding={6}>
+      <HStack gap={3} align="center">
+        <Heading level={1}>Agent — Telegram</Heading>
+        <Button label="Refresh" icon={<RefreshCw size={14} />} onClick={() => void refresh()} />
+      </HStack>
+      {error ? <Text>Status probe failed — {error}</Text> : null}
+      <Card padding={4} variant={tg?.connected ? "green" : undefined}>
+        <VStack gap={2}>
+          <Heading level={2}>Remote Agent</Heading>
+          {tg === null && !error ? <Text>Probing…</Text> : tg ? (
+            <>
+              {routeRow("Connected", yn(tg.connected))}
+              {routeRow("Token saved", yn(tg.hasToken))}
+              {routeRow("Polling", yn(tg.polling))}
+              {tg.username ? routeRow("Bot", `@${tg.username}${tg.firstName ? ` (${tg.firstName})` : ""}`) : null}
+              {tg.lastPollAt ? routeRow("Last poll", new Date(tg.lastPollAt).toLocaleString()) : null}
+              {tg.lastError ?? tg.error ? routeRow("Last error", (tg.lastError ?? tg.error)!) : null}
+              {routeRow("Webhook cleared", yn(tg.webhookCleared))}
+              {routeRow("Command menu", yn(tg.commandMenuOk))}
+            </>
+          ) : null}
+          <Text type="supporting">Connect/disconnect and token entry stay in the classic UI's Agent tab (the token is a secret and this read-only split does not handle it).</Text>
+        </VStack>
+      </Card>
+      <Card padding={4}>
+        <VStack gap={2}>
+          <Heading level={2}>Automation</Heading>
+          {tg ? (
+            <>
+              {routeRow("Allowed chats", String(tg.allowedCount ?? "—"))}
+              {routeRow("Pending chats", String(tg.pendingCount ?? "—"))}
+              {routeRow("Auto-approve first chat", yn(tg.autoApproveFirst))}
+              {routeRow("Require mention in groups", yn(tg.requireMention))}
+              {routeRow("Reactions", yn(tg.reactions))}
+              {routeRow("Notifications", tg.notifications ?? "—")}
+              {routeRow("Status indicator", yn(tg.statusIndicator))}
+              {typeof tg.coolOffMs === "number" ? routeRow("Cool-off", `${tg.coolOffMs} ms`) : null}
+              {routeRow("Home chat set", tg.homeChatId ? "yes" : "no")}
+            </>
+          ) : <Text>Probing…</Text>}
+          <Text type="supporting">Chat approvals and option toggles use existing telegram IPC in the classic UI; this card is the status split, not a second settings surface (no duplication).</Text>
+        </VStack>
+      </Card>
+      <Card padding={4}>
+        <VStack gap={2}>
+          <Heading level={2}>Memory</Heading>
+          {mem ? (
+            <>
+              {routeRow("Long-term memory enabled", yn(mem.enabled))}
+              {routeRow("Available", yn(mem.available))}
+              {routeRow("Embeddings", `${mem.embeddingProvider}${mem.embeddingModel ? ` · ${mem.embeddingModel}` : ""}`)}
+              {mem.error ? routeRow("Error", mem.error) : null}
+            </>
+          ) : <Text>Probing…</Text>}
+          <Text type="supporting">The remote agent recalls from the desktop's long-term memory. Full memory status lives in the Memory section.</Text>
+        </VStack>
+      </Card>
+    </VStack>
+  )
+}
