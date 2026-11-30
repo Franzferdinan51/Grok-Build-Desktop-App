@@ -218,3 +218,14 @@ loads or calls a model.
   rendering, multi-transcript concurrent-run UI in React, single-slot
   recovery journal for concurrent runs, deleting the Solid chat at
   full parity.
+
+## Phase 7 — final research pass (added by Duckets, 2026-11-30 16:07 ET)
+
+Runs ONLY after Phases 0-6 are finished and verified. Online research for:
+(1) features that could be added, (2) enhancements to what was built,
+(3) anything else that needs doing — gaps, upstream Grok Build moves since
+2026-11-30, competitor AI-IDE developments, grok-local CLI changes.
+Deliverable: a written research report with sources, recommendations ranked
+by impact vs effort, and a proposed next-phase backlog. RESEARCH AND
+RECOMMENDATIONS ONLY — do not build Phase 7 items without Duckets' go.
+Status: QUEUED (Phases 2-remainder merged, 3-6 still ahead of it).
