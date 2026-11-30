@@ -89,3 +89,23 @@ loads or calls a model.
   build:react OK, typecheck + typecheck:react OK, unit 254/254, contract
   test OK, and the built app launched with GROK_DESKTOP_UI=react
   (window ready, renderer loaded, zero errors in log).
+
+- Phase -1/0 + scaffold MERGED to main 2026-11-30 (PR #7, merge b772a90;
+  Smoke CI green on macOS + Windows for the final head 0d839e1).
+- Phase 1 shell: DONE (renderer slice) 2026-11-30 on branch
+  modernization/phase1-shell. AppShell: 48px activity rail (Lucide icons,
+  all 11 sections), collapsible sidebar (Cmd+B) with section nav + projects
+  list, status bar fed by one shared poller (grok-local version, SystemOne
+  pin/thinking, LM Studio reachability, project/branch; 30s, paused while
+  hidden). Command palette (Cmd+K: section navigation + theme actions,
+  Enter/Esc), ToastHub (single notify() bus), ErrorBoundary, settings shell
+  with appearance (Astryx neutral mode system/light/dark, persisted via
+  store IPC) and a Health panel presenting the onboard checks read-only
+  (CLI, catalog, SystemOne shim, LM Studio) via the preload API. Real data
+  panels already wired: Runs, Skills, Scheduled lists. Remaining sections
+  show honest phase placeholders until their phase lands. Verified on the
+  Mac: typecheck:react OK, build:react OK, unit 254/254, built app launched
+  with GROK_DESKTOP_UI=react (window ready, no render errors).
+  Deferred with reason: main-process fs watcher + push status events move
+  to Phase 3, where the file tree/git invalidation actually consumes them;
+  the renderer status hub covers Phase 1's status-bar requirement.
