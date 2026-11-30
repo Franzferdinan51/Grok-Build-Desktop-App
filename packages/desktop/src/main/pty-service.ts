@@ -28,7 +28,12 @@ let seq = 0
 
 export class PtyService {
   private sessions = new Map<string, Session>()
-  constructor(private onData: DataHandler, private onExit: ExitHandler) {}
+  private onData: DataHandler
+  private onExit: ExitHandler
+  constructor(onData: DataHandler, onExit: ExitHandler) {
+    this.onData = onData
+    this.onExit = onExit
+  }
 
   async create(cwdInput: string, cols = 80, rows = 24): Promise<PtySessionInfo> {
     const id = `pty-${++seq}`

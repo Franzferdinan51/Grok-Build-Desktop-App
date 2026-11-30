@@ -276,6 +276,34 @@ loads or calls a model.
   packaging check in Phase 5. Verified: typecheck + typecheck:react
   OK, unit tests pass, build:react OK (counts in the phase summary).
 
+- Phase 3 item 5 — fs watcher (2026-11-30): new main-side
+  `WorkspaceWatcher` (main/workspace-watcher.ts + tests): one recursive
+  fs.watch on the open workspace, raw events coalesced through a
+  250 ms debounce (pure `createDebouncer`, unit-tested, plus a real
+  temp-dir watch test), emitting `workspace:changed` via IPC
+  (`workspace:watch`/`workspace:unwatch` in preload). The React
+  Workspace panel (tree + git decorations) and Review panel subscribe
+  and refresh on it, so agent edits invalidate live without a manual
+  refresh. A missing/unwatchable root disables watching silently;
+  manual refresh buttons remain. Also in this commit: PtyService's
+  constructor rewritten without TS parameter properties (the
+  strip-types unit runner rejects them — same fix applied to the
+  watcher after its first test run caught it). Verified: typecheck +
+  typecheck:react OK, unit 278/278, build:react OK.
+
+- Phase 3 SUMMARY (2026-11-30, branch modernization/phase3-ide,
+  stacked on modernization/phase2-agents — NOT merged; PRs #8/#9 are
+  another agent's to merge): IDE trio shipped — file tree, CodeMirror
+  editor tabs, diff Review, xterm/node-pty terminal, fs-watcher
+  invalidation. Remaining Phase 3 work, honestly: per-hunk
+  accept/reject in Review, split diff view + commit box, multiple
+  terminal tabs + terminal as a bottom panel (it is a full section
+  today), file-tree context-menu CRUD + rename, editor find/replace
+  UI (CodeMirror's built-in search panel ships with basicSetup but
+  was not separately verified), node-pty asarUnpack packaging check
+  (Phase 5), and the coordinator's GUI/computer-use verification pass
+  over every new surface.
+
 ## Phase 7 — final research pass (added by Duckets, 2026-11-30 16:07 ET)
 
 Runs ONLY after Phases 0-6 are finished and verified. Online research for:

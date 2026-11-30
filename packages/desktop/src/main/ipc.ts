@@ -27,6 +27,7 @@ import { normalizeDesktopNotification } from "./desktop-notifications"
 import { permissionResponse, type GrokAcpPermissionOption, type GrokAcpPermissionResponse } from "./grok-acp"
 import { systemOneStatus } from "./systemone-status"
 import { PtyService } from "./pty-service"
+import { WorkspaceWatcher } from "./workspace-watcher"
 
 type Deps = {
   backend: () => GrokBuildBackend
@@ -300,6 +301,9 @@ export function registerIpcHandlers(deps: Deps): void {
   ipcMain.handle("pty:write", (_event, id: string, data: string) => { if (typeof id === "string" && typeof data === "string") ptyService.write(id, data) })
   ipcMain.handle("pty:resize", (_event, id: string, cols: number, rows: number) => { if (typeof id === "string") ptyService.resize(id, Number(cols) || 0, Number(rows) || 0) })
   ipcMain.handle("pty:kill", (_event, id: string) => { if (typeof id === "string") ptyService.kill(id) })
+  const workspaceWatcher = new WorkspaceWatcher((root) => deps.getMainWindow()?.webContents.send("workspace:changed", { root }))
+  ipcMain.handle("workspace:watch", (_event, root: string) => (typeof root === "string" ? workspaceWatcher.watch(root) : false))
+  ipcMain.handle("workspace:unwatch", () => workspaceWatcher.close())
   ipcMain.handle("workspace:files", (_event, root: string) => listWorkspaceFiles(root))
   ipcMain.handle("workspace:read", (_event, root: string, path: string) => readWorkspaceFile(root, path))
   ipcMain.handle("workspace:write", (_event, root: string, path: string, content: string) => writeWorkspaceFile(root, path, content))

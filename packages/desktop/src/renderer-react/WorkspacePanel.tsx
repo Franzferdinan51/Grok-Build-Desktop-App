@@ -64,9 +64,6 @@ export function useWorkspaceRoot(): string {
   return root
 }
 
-/** Shared refresh signal: the fs watcher (item 5) bumps this via window event. */
-export const WORKSPACE_CHANGED_EVENT = "grok-workspace-changed"
-
 export function WorkspacePanel() {
   const root = useWorkspaceRoot()
   const [entries, setEntries] = useState<Awaited<ReturnType<typeof window.api.workspace.tree>>>([])
@@ -91,10 +88,11 @@ export function WorkspacePanel() {
 
   useEffect(() => { if (root) void refresh() }, [root, refresh, refreshSeq])
   useEffect(() => {
-    const onChanged = () => setRefreshSeq((n) => n + 1)
-    window.addEventListener(WORKSPACE_CHANGED_EVENT, onChanged)
-    return () => window.removeEventListener(WORKSPACE_CHANGED_EVENT, onChanged)
-  }, [])
+    if (!root) return
+    void window.api.workspace.watch(root).catch(() => {})
+    const off = window.api.workspace.onChanged(() => setRefreshSeq((n) => n + 1))
+    return off
+  }, [root])
 
   const tree = useMemo(() => buildTree(entries), [entries])
   const toggle = useCallback((path: string) => {

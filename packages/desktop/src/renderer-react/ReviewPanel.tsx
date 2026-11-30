@@ -21,7 +21,7 @@ import { RefreshCw } from "lucide-react"
 import { parseUnifiedDiff, type ParsedDiff } from "./diff-parse"
 import { gitBadge } from "./file-tree"
 import { notify } from "./store"
-import { useWorkspaceRoot, WORKSPACE_CHANGED_EVENT } from "./WorkspacePanel"
+import { useWorkspaceRoot } from "./WorkspacePanel"
 
 type Change = { status: string; path: string; staged?: boolean }
 
@@ -46,10 +46,11 @@ export function ReviewPanel() {
 
   useEffect(() => { void refresh() }, [refresh, seq])
   useEffect(() => {
-    const onChanged = () => setSeq((n) => n + 1)
-    window.addEventListener(WORKSPACE_CHANGED_EVENT, onChanged)
-    return () => window.removeEventListener(WORKSPACE_CHANGED_EVENT, onChanged)
-  }, [])
+    if (!root) return
+    void window.api.workspace.watch(root).catch(() => {})
+    const off = window.api.workspace.onChanged(() => setSeq((n) => n + 1))
+    return off
+  }, [root])
 
   useEffect(() => {
     if (!root || !selected || diffs[selected]) return
