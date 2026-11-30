@@ -418,3 +418,6 @@ Status: QUEUED (Phases 2-remainder merged, 3-6 still ahead of it).
   the PWA (coordinator/Duckets), desktop toggle to spawn the gateway
   (v1 is the script only, per plan), full window.api parity (not a
   goal), webhook triggers (skipped, above).
+
+### Closing verification session (coordinator, computer use + vision, 2026-11-30)
+Launched the Phase-6-tip React build and drove it: Agents (empty state now centred; msg counts on their own line; model picker shows the default model as loaded with its context size; status bar reports LM Studio loaded counts), Runs (clean titles), Workspace (clean layout; found: stale QwenTest project folder no longer exists -> raw ENOENT toast; fixed in dd9d130: tree returns empty + honest empty copy), Terminal (real node-pty zsh; typed echo executed, output rendered), Runtime/D1 (shim healthy, d1-2b/d1-omni-2b, pins pinned/auto read-only, live last-decision evidence from the same afternoon). Inspector mid-word wrapping persisted after the first CSS fix (Astryx element is not span/p; layered !important weakest) — broadened + unlayered in dd9d130; visual re-check of that one item is deferred to the next GUI session by the no-re-grab rule. Computer session ended explicitly; no computer calls after.
