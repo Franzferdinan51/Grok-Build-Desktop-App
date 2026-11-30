@@ -19,7 +19,8 @@ import { Text } from "@astryxdesign/core/Text"
 import { Card } from "@astryxdesign/core/Card"
 import { Button } from "@astryxdesign/core/Button"
 import { Send, Square } from "lucide-react"
-import { notify } from "./store"
+import { notify, useShell } from "./store"
+import { needsRichRendering } from "./rich-content"
 import { buildThreadFromLive } from "./thread-persist"
 import { applyMention, filterMentionFiles, findMentionQuery, type MentionQuery } from "./composer-mentions"
 
@@ -31,9 +32,57 @@ type Summary = Awaited<ReturnType<typeof window.api.conversations.summaries>>[nu
 type LogEntry = { kind: "text" | "thought" | "error" | "phase" | "plan" | "tool" | "usage"; content: string }
 type LiveMsg = { role: "user" | "assistant"; logs: LogEntry[]; id?: string; createdAt?: number }
 
+/** Resolved dark mode (shell theme + OS preference), same pattern as EditorTabs. */
+function useResolvedDark(): boolean {
+  const themeMode = useShell((s) => s.themeMode)
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true)
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)")
+    const fn = () => setSystemDark(mq.matches)
+    mq.addEventListener("change", fn)
+    return () => mq.removeEventListener("change", fn)
+  }, [])
+  return themeMode === "dark" || (themeMode === "system" && systemDark)
+}
+
 function Markdown({ source }: { source: string }) {
-  const html = useMemo(() => DOMPurify.sanitize(marked.parse(source, { async: false }) as string), [source])
-  return <div className="md" dangerouslySetInnerHTML={{ __html: html }} />
+  const dark = useResolvedDark()
+  const rich = useMemo(() => needsRichRendering(source), [source])
+  const plainHtml = useMemo(
+    () => DOMPurify.sanitize(marked.parse(source, { async: false }) as string),
+    [source],
+  )
+  const [richHtml, setRichHtml] = useState<string | null>(null)
+  useEffect(() => {
+    if (!rich) {
+      setRichHtml(null)
+      return
+    }
+    let live = true
+    // Phase 8: shiki + KaTeX + Mermaid live in ./rich-render, loaded only
+    // when a message actually contains code fences or math, so the heavy
+    // libraries stay out of the initial chunk.
+    import("./rich-render")
+      .then((m) => m.renderRichMarkdown(source, { dark }))
+      .then((html) => {
+        if (live)
+          setRichHtml(
+            DOMPurify.sanitize(html, {
+              USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true },
+            }),
+          )
+      })
+      .catch(() => {
+        if (live) setRichHtml(null)
+      })
+    return () => {
+      live = false
+    }
+  }, [source, rich, dark])
+  // The plain marked render is the interim while the rich chunk loads and
+  // the fallback if anything in it fails: code shows unhighlighted and
+  // math as literal text rather than breaking the transcript.
+  return <div className="md" dangerouslySetInnerHTML={{ __html: richHtml ?? plainHtml }} />
 }
 
 function LogCard({ log }: { log: LogEntry }) {
