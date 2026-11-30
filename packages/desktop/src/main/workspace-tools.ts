@@ -1,7 +1,8 @@
-import { execFile } from "child_process"
+import { execFile, spawn } from "child_process"
 import { promisify } from "util"
 import { readdir, readFile, realpath, mkdir, stat, writeFile } from "fs/promises"
 import { dirname, relative, resolve, sep } from "path"
+import { buildHunkPatch } from "../shared/hunk-patch.ts"
 
 const execFileAsync = promisify(execFile)
 
@@ -275,4 +276,50 @@ export async function applyGitFileAction(root: string, path: string, action: Git
   }
   if (change.status === "??") throw new Error("Untracked files cannot be discarded from the review panel")
   await execFileAsync("git", ["restore", "--staged", "--worktree", "--", path], { cwd, timeout: 10_000 })
+}
+
+export type GitHunkAction = "stage-hunk" | "discard-hunk"
+
+/** Feed a patch to `git apply` on stdin. argv-only spawn: neither the
+ * patch nor any path is ever interpolated into a shell string. */
+function gitApplyPatch(cwd: string, args: string[], patch: string): Promise<void> {
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn("git", args, { cwd })
+    let stderr = ""
+    child.stderr.on("data", (chunk) => { stderr += String(chunk) })
+    child.on("error", reject)
+    child.on("close", (code) => {
+      if (code === 0) resolvePromise()
+      else reject(new Error(stderr.trim() || `git apply failed with exit code ${code}`))
+    })
+    child.stdin.on("error", () => { /* surfaced via close/error above */ })
+    child.stdin.end(patch)
+  })
+}
+
+/**
+ * Per-hunk accept/reject for ONE hunk of a tracked file's working-tree
+ * diff. The patch is rebuilt here from a FRESH `git diff` (preimage =
+ * the index, which is exactly what `git apply --cached` and a reverse
+ * apply to the working tree both expect) — the renderer only names the
+ * file, the hunk index, and the action. One hunk per call; the panel
+ * refreshes (and re-reads the diff) between calls, so hunk indexes are
+ * always interpreted against current state and no offset bookkeeping
+ * is needed. Unstage-hunk is deliberately not offered: the panel's diff
+ * is the working-tree diff, whose hunks do not describe staged content.
+ */
+export async function applyGitHunkAction(root: string, path: string, hunkIndex: number, action: GitHunkAction): Promise<void> {
+  const cwd = await realpath(root)
+  await safePath(cwd, path)
+  const change = (await gitChangedFiles(cwd)).find((entry) => entry.path === path)
+  if (!change) throw new Error("File is no longer changed")
+  if (change.status === "??") throw new Error("Untracked files have no hunks — stage or discard the whole file instead")
+  const { stdout: diff } = await execFileAsync("git", ["diff", "--", path], { cwd, timeout: 10_000, maxBuffer: 5_000_000 })
+  if (!diff.trim()) throw new Error("No unstaged hunks for this file — its changes may already be staged")
+  const patch = buildHunkPatch(diff, [hunkIndex])
+  if (action === "stage-hunk") {
+    await gitApplyPatch(cwd, ["apply", "--cached"], patch)
+    return
+  }
+  await gitApplyPatch(cwd, ["apply", "--reverse"], patch)
 }

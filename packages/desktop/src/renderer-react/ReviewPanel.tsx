@@ -4,14 +4,20 @@
  * diff rendered from `workspace:git-diff` via the hand parser in
  * diff-parse.ts (red/green lines, +/- counts per file once loaded).
  *
- * Accept/reject semantics — honest scope: there is NO per-hunk staging
- * in this panel. The safe apply path that exists today is per-file git
- * staging through the existing `workspace:git-action` IPC:
- *   Stage   = accept the whole file's changes into the git index.
- *   Unstage = remove the whole file from the index (working tree kept).
- *   Discard = drop the file's working-tree changes (main refuses
- *             untracked files; a confirm guards it here too).
- * Per-hunk accept/reject is listed as remaining in MODERNIZATION.md.
+ * Accept/reject semantics — honest scope:
+ *   File level (existing `workspace:git-action` IPC):
+ *     Stage   = accept the whole file's changes into the git index.
+ *     Unstage = remove the whole file from the index (working tree kept).
+ *     Discard = drop the file's working-tree changes (main refuses
+ *               untracked files; a confirm guards it here too).
+ *   Hunk level (`workspace:git-hunk-action` IPC, main rebuilds the patch
+ *   from a fresh working-tree diff — this panel only names the hunk):
+ *     Stage hunk   = accept ONE whole hunk into the index.
+ *     Discard hunk = reverse-apply ONE whole hunk out of the working tree
+ *                    (same confirm pattern as file discard).
+ *   Hunks are whole — no line splitting. Untracked files and already
+ *   staged content stay file-level only, and there is no unstage-hunk:
+ *   the hunks shown here describe unstaged changes only.
  */
 import { useCallback, useEffect, useState } from "react"
 import { Text } from "@astryxdesign/core/Text"
@@ -19,6 +25,7 @@ import { Heading } from "@astryxdesign/core/Heading"
 import { Button } from "@astryxdesign/core/Button"
 import { RefreshCw } from "lucide-react"
 import { parseUnifiedDiff, type ParsedDiff } from "./diff-parse"
+import { splitUnifiedDiff } from "../shared/hunk-patch.ts"
 import { gitBadge } from "./file-tree"
 import { notify } from "./store"
 import { useWorkspaceRoot } from "./WorkspacePanel"
@@ -30,6 +37,7 @@ export function ReviewPanel() {
   const [changes, setChanges] = useState<Change[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [diffs, setDiffs] = useState<Record<string, ParsedDiff>>({})
+  const [rawDiffs, setRawDiffs] = useState<Record<string, string>>({})
   const [seq, setSeq] = useState(0)
 
   const refresh = useCallback(async () => {
@@ -38,6 +46,7 @@ export function ReviewPanel() {
       const list = await window.api.workspace.gitChanges(root)
       setChanges(list)
       setDiffs({})
+      setRawDiffs({})
       setSelected((prev) => (prev && list.some((c) => c.path === prev) ? prev : list[0]?.path ?? null))
     } catch (e) {
       notify({ kind: "error", title: "Git status failed", body: e instanceof Error ? e.message : String(e) })
@@ -55,7 +64,7 @@ export function ReviewPanel() {
   useEffect(() => {
     if (!root || !selected || diffs[selected]) return
     let live = true
-    window.api.workspace.gitDiff(root, selected).then((d) => { if (live) setDiffs((prev) => ({ ...prev, [selected]: parseUnifiedDiff(d) })) }).catch(() => {})
+    window.api.workspace.gitDiff(root, selected).then((d) => { if (live) { setDiffs((prev) => ({ ...prev, [selected]: parseUnifiedDiff(d) })); setRawDiffs((prev) => ({ ...prev, [selected]: d })) } }).catch(() => {})
     return () => { live = false }
   }, [root, selected, diffs])
 
@@ -70,9 +79,26 @@ export function ReviewPanel() {
     }
   }, [root, refresh])
 
+  const hunkAct = useCallback(async (path: string, hunkIndex: number, action: "stage-hunk" | "discard-hunk") => {
+    if (action === "discard-hunk" && !window.confirm(`Discard hunk ${hunkIndex + 1} in ${path}? Only that hunk's working-tree changes are dropped. This cannot be undone.`)) return
+    try {
+      await window.api.workspace.gitHunkAction(root, path, hunkIndex, action)
+      notify({ kind: "success", title: action === "stage-hunk" ? "Hunk staged" : "Hunk discarded", body: `${path} · hunk ${hunkIndex + 1}` })
+      await refresh()
+    } catch (e) {
+      notify({ kind: "error", title: "Git hunk action failed", body: e instanceof Error ? e.message : String(e) })
+    }
+  }, [root, refresh])
+
   if (!root) return <div className="ide-empty"><Text type="supporting">No project open — add a project first.</Text></div>
   const current = selected ? diffs[selected] : undefined
   const selectedChange = changes.find((c) => c.path === selected)
+  // Hunk actions only make sense for tracked files with a real
+  // working-tree diff; untracked files (synthetic +only diff) and
+  // hunk-less diffs stay file-level only.
+  const selectedHunks = selected && selectedChange && selectedChange.status !== "??" && rawDiffs[selected]
+    ? splitUnifiedDiff(rawDiffs[selected]).hunks
+    : []
 
   return (
     <div className="review-grid">
@@ -81,7 +107,7 @@ export function ReviewPanel() {
           <Heading level={3}>Changed files ({changes.length})</Heading>
           <button className="icon-btn" title="Refresh" aria-label="Refresh review" onClick={() => void refresh()}><RefreshCw size={14} /></button>
         </div>
-        <Text type="supporting">Stage = accept a file into the git index. Unstage = take it back out (edits stay on disk). No per-hunk staging yet — see MODERNIZATION.md.</Text>
+        <Text type="supporting">Stage = accept a file into the git index. Unstage = take it back out (edits stay on disk). Tracked files with unstaged changes also offer per-hunk stage/discard below their diff — whole hunks only, no line splitting. Untracked files are file-level only.</Text>
         {changes.length === 0 ? <Text type="supporting">Working tree clean.</Text> : changes.map((c) => (
           <button key={c.path} className={`review-file${selected === c.path ? " review-file-active" : ""}`} onClick={() => setSelected(c.path)}>
             <span className={`git-badge git-badge-${gitBadge(c.status) ?? "M"}`}>{gitBadge(c.status)}</span>
@@ -101,6 +127,18 @@ export function ReviewPanel() {
                 : <Button label="Stage file (accept into index)" variant="secondary" onClick={() => void act(selected, "stage")} />}
               <Button label="Discard changes" variant="secondary" onClick={() => void act(selected, "discard")} />
             </div>
+            {selectedHunks.length > 0 ? (
+              <div className="review-hunks">
+                <Text type="supporting">Hunks in the working-tree diff ({selectedHunks.length}) — stage or discard one whole hunk at a time:</Text>
+                {selectedHunks.map((hunk) => (
+                  <div key={hunk.index} className="review-hunk">
+                    <span className="review-hunk-head">Hunk {hunk.index + 1} · <span className="count-add">+{hunk.adds}</span> <span className="count-del">-{hunk.dels}</span> · {hunk.header}</span>
+                    <Button label="Stage hunk" variant="secondary" onClick={() => void hunkAct(selected, hunk.index, "stage-hunk")} />
+                    <Button label="Discard hunk" variant="secondary" onClick={() => void hunkAct(selected, hunk.index, "discard-hunk")} />
+                  </div>
+                ))}
+              </div>
+            ) : null}
             <div className="diff-scroll">
               {current ? current.lines.map((line, i) => (
                 <div key={i} className={`diff-line diff-${line.kind}`}>{line.text || " "}</div>
