@@ -137,7 +137,7 @@
   .agents-main { display: flex; flex-direction: column; min-width: 0; }
   .agents-scroll { flex: 1; overflow-y: auto; position: relative; }
   .agents-inspector { padding: 12px; overflow-y: auto; background: var(--color-background-surface, #101218); }
-  .agents-inspector span, .agents-inspector p { overflow-wrap: break-word !important; word-break: normal !important; }
+  .agents-inspector * { overflow-wrap: break-word !important; word-break: normal !important; }
   .agents-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; pointer-events: none; }
   .composer { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; background: var(--color-background-surface, #101218); }
   .composer-input { width: 100%; box-sizing: border-box; border-radius: 8px; padding: 8px; background: transparent; color: inherit; border: 1px solid var(--color-background-muted, #2a2f3d); font: inherit; resize: vertical; }
@@ -200,3 +200,6 @@
     .shell { grid-template-columns: auto 1fr; grid-template-areas: "rail main" "rail status"; }
   }
 }
+
+/* Unlayered repeat: wins over Astryx StyleX layers for inspector values. */
+.agents-inspector * { overflow-wrap: break-word !important; word-break: normal !important; }

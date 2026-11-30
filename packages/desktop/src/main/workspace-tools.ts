@@ -103,7 +103,11 @@ export type WorkspaceTreeEntry = { path: string; name: string; type: "file" | "d
  * are pruned, symlinks are never followed, depth capped at 12, entries
  * capped so a huge tree cannot stall the renderer. */
 export async function listWorkspaceTree(root: string, limit = 4000): Promise<WorkspaceTreeEntry[]> {
-  const canonicalRoot = await realpath(root); const output: WorkspaceTreeEntry[] = []
+  // A stale project entry can point at a folder that no longer exists;
+  // that is an empty tree, not an IPC error (found in GUI verification 2026-11-30).
+  let canonicalRoot: string
+  try { canonicalRoot = await realpath(root) } catch { return [] }
+  const output: WorkspaceTreeEntry[] = []
   async function walk(directory: string, depth: number): Promise<void> {
     if (output.length >= limit) return
     let entries

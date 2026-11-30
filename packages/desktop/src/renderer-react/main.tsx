@@ -11,7 +11,10 @@ import "@astryxdesign/core/astryx.css"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { App } from "./App"
+import { installGatewayApi } from "./gateway-api"
 import "./globals.css"
+
+installGatewayApi()
 
 const root = document.getElementById("root")
 if (!root) throw new Error("#root element not found")
