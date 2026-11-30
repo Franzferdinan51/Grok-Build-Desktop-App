@@ -7,7 +7,12 @@ export type GrokAcpPermissionRequest = { options: GrokAcpPermissionOption[]; too
 export type GrokAcpPermissionResponse = { outcome: { outcome: "selected"; optionId: string } | { outcome: "cancelled" } }
 export type GrokAcpSubagentEvent = { id: string; status: "running" | "completed" | "failed" | "cancelled"; label?: string; durationMs?: number; toolCalls?: number; turns?: number }
 
+export type GrokAcpProbe = { protocolVersion: number | null; agentCapabilities: Record<string, any>; authMethodIds: string[] }
+
 export type GrokAcpCallbacks = {
+  onProbe?: (probe: GrokAcpProbe) => void
+  onBackgroundWork?: (items: Array<Record<string, any>>) => void
+  onReplayComplete?: () => void
   onText?: (text: string) => void
   onThought?: (text: string) => void
   onTool?: (title: string) => void
@@ -19,7 +24,33 @@ export type GrokAcpCallbacks = {
   onPermissionRequest?: (request: GrokAcpPermissionRequest) => Promise<GrokAcpPermissionResponse>
 }
 
-export type GrokAcpResult = { text: string; sessionId: string; stopReason: string | null }
+export type GrokAcpResult = { text: string; sessionId: string; stopReason: string | null; probe: GrokAcpProbe | null; messageId: string | null }
+
+/** Inspectable snapshot of what the agent actually negotiated at initialize. */
+export function acpProbeFromInitialize(initialized: Record<string, any>): GrokAcpProbe {
+  const authMethods = Array.isArray(initialized.authMethods) ? initialized.authMethods : []
+  return {
+    protocolVersion: typeof initialized.protocolVersion === "number" ? initialized.protocolVersion : null,
+    agentCapabilities: object(initialized.agentCapabilities),
+    authMethodIds: authMethods.map((method: any) => stringValue(method?.id)).filter((id): id is string => Boolean(id)),
+  }
+}
+
+/** ACP v2 prompt responses carry the inserted message's id; v1 responses do not. */
+export function promptMessageIdFromResult(completed: Record<string, any>): string | null {
+  return stringValue(completed.messageId, completed.message_id) || null
+}
+
+/** ACP v2 state updates may carry a background-work list (terminals/tool calls/subagents still running). */
+export function backgroundWorkFromUpdate(update: Record<string, any>): Array<Record<string, any>> | null {
+  const list = [update.background, update.backgroundWork, update.background_work].find((value) => Array.isArray(value))
+  return Array.isArray(list) ? list.map((item) => object(item)) : null
+}
+
+/** ACP v2 adds a "paused" tool-call status alongside pending/in_progress/completed/failed. */
+export function isPausedToolUpdate(update: Record<string, any>): boolean {
+  return stringValue(update.status)?.toLowerCase() === "paused"
+}
 
 type PendingRequest = { resolve: (value: unknown) => void; reject: (error: Error) => void; timer?: ReturnType<typeof setTimeout> }
 
@@ -112,6 +143,8 @@ export function runGrokAcp(
     let output = ""
     let sessionId = ""
     let promptSent = false
+    let probe: GrokAcpProbe | null = null
+    let messageId: string | null = null
     const pending = new Map<number, PendingRequest>()
 
     const terminate = () => { try { child.kill("SIGTERM") } catch { /* process already closed */ } }
@@ -130,7 +163,7 @@ export function runGrokAcp(
       for (const request of pending.values()) clearRequestTimer(request)
       pending.clear()
       terminate()
-      resolve({ text: output, sessionId, stopReason })
+      resolve({ text: output, sessionId, stopReason, probe, messageId })
     }
     const send = (message: unknown) => { if (!settled) child.stdin?.write(`${JSON.stringify(message)}\n`) }
     const request = (method: string, params: unknown): Promise<unknown> => new Promise((resolveRequest, rejectRequest) => {
@@ -179,10 +212,13 @@ export function runGrokAcp(
         if (subagentEvent) callbacks.onSubagent?.(subagentEvent)
         if (message.method !== "session/update") continue
         const update = message.params?.update || {}
+        const background = backgroundWorkFromUpdate(update)
+        if (background) callbacks.onBackgroundWork?.(background)
+        if (update.sessionUpdate === "replay_complete") { callbacks.onReplayComplete?.(); continue }
         const text = update.content?.text
         if (update.sessionUpdate === "agent_message_chunk" && typeof text === "string" && text) { output += text; callbacks.onText?.(text) }
         else if (update.sessionUpdate === "agent_thought_chunk" && typeof text === "string" && text) callbacks.onThought?.(text)
-        else if (update.sessionUpdate === "tool_call") callbacks.onTool?.(String(update.title || update.rawInput?.command || "tool").slice(0, 160))
+        else if (update.sessionUpdate === "tool_call") { callbacks.onTool?.(String(update.title || update.rawInput?.command || "tool").slice(0, 160)); if (update.status !== undefined) callbacks.onToolUpdate?.(update) }
         else if (update.sessionUpdate === "tool_call_update") callbacks.onToolUpdate?.(update)
         else if (update.sessionUpdate === "plan") callbacks.onPlan?.(Array.isArray(update.entries) ? update.entries : [])
         else if (update.sessionUpdate === "usage_update") callbacks.onUsage?.(update)
@@ -195,6 +231,8 @@ export function runGrokAcp(
     void (async () => {
       try {
         const initialized = await request("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } } }) as Record<string, any>
+        probe = acpProbeFromInitialize(initialized)
+        callbacks.onProbe?.(probe)
         const authMethods = Array.isArray(initialized.authMethods) ? initialized.authMethods : []
         // grok-local (offline-first) advertises only "xai.api_key" and needs no
         // authenticate round-trip — session/new proceeds directly (verified
@@ -209,6 +247,7 @@ export function runGrokAcp(
         callbacks.onSession?.(sessionId)
         promptSent = true
         const completed = await request("session/prompt", promptParamsForMode(sessionId, prompt, mode)) as Record<string, any>
+        messageId = promptMessageIdFromResult(completed)
         finish(typeof completed.stopReason === "string" ? completed.stopReason : null)
       } catch (error) { fail(error instanceof Error ? error : new Error(String(error))) }
     })()
