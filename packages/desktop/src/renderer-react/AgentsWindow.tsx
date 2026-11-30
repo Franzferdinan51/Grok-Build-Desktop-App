@@ -1,0 +1,287 @@
+/**
+ * AgentsWindow — Phase 2 slice.
+ *
+ * Sessions browser (left) + streaming transcript with structured cards
+ * (centre) + context inspector (right). Transport is ACP via the existing
+ * preload API (backend.run defaults to ACP since Phase 0). The main process
+ * still admits one active run, so the composer queues prompts while a run
+ * is live and drains the queue on end — concurrent main-side runs remain
+ * tracked Phase 2 work (see docs/MODERNIZATION.md).
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useVirtualizer } from "@tanstack/react-virtual"
+import { marked } from "marked"
+import DOMPurify from "dompurify"
+import { VStack } from "@astryxdesign/core/VStack"
+import { HStack } from "@astryxdesign/core/HStack"
+import { Heading } from "@astryxdesign/core/Heading"
+import { Text } from "@astryxdesign/core/Text"
+import { Card } from "@astryxdesign/core/Card"
+import { Button } from "@astryxdesign/core/Button"
+import { Send, Square } from "lucide-react"
+import { notify } from "./store"
+
+type BackendEvent = Parameters<Parameters<typeof window.api.backend.onEvent>[0]>[0]
+type PermissionRequest = Parameters<Parameters<typeof window.api.backend.onPermissionRequest>[0]>[0]
+type Thread = Awaited<ReturnType<typeof window.api.conversations.get>>
+type Summary = Awaited<ReturnType<typeof window.api.conversations.summaries>>[number]
+
+type LogEntry = { kind: "text" | "thought" | "error" | "phase" | "plan" | "tool" | "usage"; content: string }
+type LiveMsg = { role: "user" | "assistant"; logs: LogEntry[] }
+
+function Markdown({ source }: { source: string }) {
+  const html = useMemo(() => DOMPurify.sanitize(marked.parse(source, { async: false }) as string), [source])
+  return <div className="md" dangerouslySetInnerHTML={{ __html: html }} />
+}
+
+function LogCard({ log }: { log: LogEntry }) {
+  if (log.kind === "text") return <Markdown source={log.content} />
+  if (log.kind === "thought")
+    return (
+      <details className="log-details">
+        <summary>Thinking</summary>
+        <Text type="supporting">{log.content}</Text>
+      </details>
+    )
+  if (log.kind === "plan")
+    return (
+      <Card padding={3} variant="blue">
+        <Text weight="semibold">Plan</Text>
+        <Text>{log.content}</Text>
+      </Card>
+    )
+  if (log.kind === "tool")
+    return (
+      <Card padding={3} variant="muted">
+        <Text weight="semibold">Tool</Text> <Text>{log.content}</Text>
+      </Card>
+    )
+  if (log.kind === "error")
+    return (
+      <Card padding={3} variant="red">
+        <Text>{log.content}</Text>
+      </Card>
+    )
+  return <Text type="supporting">{log.kind === "usage" ? `Usage: ${log.content}` : log.content}</Text>
+}
+
+export function AgentsWindow() {
+  const [summaries, setSummaries] = useState<Summary[]>([])
+  const [thread, setThread] = useState<Thread | null>(null)
+  const [live, setLive] = useState<LiveMsg[]>([])
+  const [running, setRunning] = useState(false)
+  const [queue, setQueue] = useState<string[]>([])
+  const [draft, setDraft] = useState("")
+  const [models, setModels] = useState<string[]>([])
+  const [model, setModel] = useState<string>("")
+  const [permission, setPermission] = useState<PermissionRequest | null>(null)
+  const [sessionId, setSessionId] = useState<string>("")
+  const [usage, setUsage] = useState<string>("")
+  const [workspace, setWorkspace] = useState<string>("")
+  const liveRef = useRef<LiveMsg[]>([])
+  const runningRef = useRef(false)
+  const queueRef = useRef<string[]>([])
+  const scrollRef = useRef<HTMLDivElement>(null)
+
+  const setLiveBoth = (msgs: LiveMsg[]) => { liveRef.current = msgs; setLive(msgs) }
+  const setQueueBoth = (q: string[]) => { queueRef.current = q; setQueue(q) }
+
+  const refreshSummaries = useCallback(async () => {
+    try { setSummaries(await window.api.conversations.summaries()) } catch { /* best effort */ }
+  }, [])
+
+  useEffect(() => {
+    void refreshSummaries()
+    window.api.backend.models().then((c) => {
+      setModels(c.models)
+      if (c.defaultModel) setModel(c.defaultModel)
+    }).catch(() => {})
+    window.api.projects.list().then((p) => { if (p[0]) setWorkspace(p[0].path) }).catch(() => {})
+  }, [refreshSummaries])
+
+  const appendLog = useCallback((log: LogEntry) => {
+    const msgs = [...liveRef.current]
+    const last = msgs[msgs.length - 1]
+    if (!last || last.role !== "assistant") return
+    const logs = [...last.logs]
+    const prev = logs[logs.length - 1]
+    if (prev && prev.kind === log.kind && (log.kind === "text" || log.kind === "thought")) {
+      logs[logs.length - 1] = { kind: log.kind, content: prev.content + log.content }
+    } else logs.push(log)
+    msgs[msgs.length - 1] = { ...last, logs }
+    setLiveBoth(msgs)
+  }, [])
+
+  const send = useCallback(async (prompt: string) => {
+    if (!workspace) {
+      notify({ kind: "error", title: "No workspace", body: "Add a project first — runs need a working directory." })
+      return
+    }
+    runningRef.current = true
+    setRunning(true)
+    setLiveBoth([...liveRef.current, { role: "user", logs: [{ kind: "text", content: prompt }] }, { role: "assistant", logs: [] }])
+    try {
+      await window.api.backend.run({ prompt, cwd: workspace, threadId: thread?.id, model: model || undefined, transport: "acp" })
+    } catch (e) {
+      appendLog({ kind: "error", content: e instanceof Error ? e.message : String(e) })
+    }
+  }, [workspace, thread?.id, model, appendLog])
+
+  // One event subscription for the window's lifetime.
+  useEffect(() => {
+    const offEvent = window.api.backend.onEvent((event: BackendEvent) => {
+      const type = event.type
+      if (type === "text" && typeof event.data === "string") appendLog({ kind: "text", content: event.data })
+      else if (type === "thought" && typeof event.data === "string") appendLog({ kind: "thought", content: event.data })
+      else if (type === "phase") appendLog({ kind: "phase", content: `${event.phase ?? ""} ${typeof event.data === "string" ? event.data : ""}`.trim() })
+      else if (type === "plan") appendLog({ kind: "plan", content: JSON.stringify((event as { entries?: unknown }).entries ?? event) })
+      else if (type === "tool-update") appendLog({ kind: "tool", content: JSON.stringify((event as { update?: unknown }).update ?? event) })
+      else if (type === "usage") {
+        const u = JSON.stringify(event.usage ?? event)
+        setUsage(u)
+        appendLog({ kind: "usage", content: u })
+      } else if (type === "error") appendLog({ kind: "error", content: event.message ?? "run error" })
+      else if (type === "end") {
+        if (event.sessionId) setSessionId(event.sessionId)
+        runningRef.current = false
+        setRunning(false)
+        void refreshSummaries()
+        const next = queueRef.current[0]
+        if (next) {
+          setQueueBoth(queueRef.current.slice(1))
+          void send(next)
+        }
+      }
+    })
+    const offPerm = window.api.backend.onPermissionRequest((req) => setPermission(req))
+    return () => { offEvent(); offPerm() }
+  }, [appendLog, refreshSummaries, send])
+
+  const submit = () => {
+    const prompt = draft.trim()
+    if (!prompt) return
+    setDraft("")
+    if (runningRef.current) {
+      setQueueBoth([...queueRef.current, prompt])
+      notify({ kind: "info", title: "Queued", body: "Will send when the current run finishes." })
+    } else void send(prompt)
+  }
+
+  const openThread = async (id: string) => {
+    const t = await window.api.conversations.get(id)
+    if (t) {
+      setThread(t)
+      if (t.workspace) setWorkspace(t.workspace)
+      setLiveBoth(t.messages.map((m) => ({ role: m.role, logs: m.logs.map((l) => ({ kind: l.kind, content: l.content })) })))
+    }
+  }
+
+  const newChat = () => {
+    setThread(null)
+    setLiveBoth([])
+    setSessionId("")
+    setUsage("")
+  }
+
+  const transcript = live
+  const virtualizer = useVirtualizer({
+    count: transcript.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 120,
+    overscan: 4,
+  })
+
+  return (
+    <div className="agents-grid">
+      <aside className="agents-sessions">
+        <HStack gap={2} align="center">
+          <Heading level={2}>Sessions</Heading>
+          <Button label="New chat" size="sm" onClick={newChat} />
+        </HStack>
+        <VStack gap={1}>
+          {summaries.length === 0 ? <Text type="supporting">No saved sessions</Text> :
+            summaries.slice(0, 40).map((s) => (
+              <button key={s.id} className={`side-item${thread?.id === s.id ? " side-item-active" : ""}`} onClick={() => void openThread(s.id)}>
+                <Text>{s.title || "Untitled"}</Text>{" "}
+                <Text type="supporting">{s.messageCount} msgs</Text>
+              </button>
+            ))}
+        </VStack>
+      </aside>
+
+      <section className="agents-main">
+        <div className="agents-scroll" ref={scrollRef}>
+          <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+            {virtualizer.getVirtualItems().map((vi) => {
+              const msg = transcript[vi.index]
+              return (
+                <div key={vi.index} data-index={vi.index} ref={virtualizer.measureElement}
+                  style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vi.start}px)`, padding: "6px 16px", boxSizing: "border-box" }}>
+                  <Text weight="semibold">{msg.role === "user" ? "You" : "Agent"}</Text>
+                  <VStack gap={2}>
+                    {msg.logs.map((log, i) => <LogCard key={i} log={log} />)}
+                  </VStack>
+                </div>
+              )
+            })}
+          </div>
+          {transcript.length === 0 ? <Text type="supporting">Start a run — ACP streaming, plan/tool/usage cards, permission prompts inline.</Text> : null}
+        </div>
+
+        {permission ? (
+          <Card padding={3} variant="yellow">
+            <VStack gap={2}>
+              <Text weight="semibold">Permission requested{permission.title ? `: ${permission.title}` : ""}</Text>
+              <HStack gap={2}>
+                {permission.options.map((o) => (
+                  <Button key={o.optionId ?? o.name} label={o.name ?? o.optionId ?? "Allow"}
+                    onClick={() => {
+                      if (o.optionId) void window.api.backend.respondPermission(permission.requestId, { outcome: "selected", optionId: o.optionId })
+                      setPermission(null)
+                    }} />
+                ))}
+                <Button label="Deny" variant="destructive"
+                  onClick={() => { void window.api.backend.respondPermission(permission.requestId, { outcome: "cancelled" }); setPermission(null) }} />
+              </HStack>
+            </VStack>
+          </Card>
+        ) : null}
+
+        <div className="composer">
+          <textarea
+            className="composer-input"
+            placeholder="Ask grok-local… (Enter to send, Shift+Enter for newline)"
+            value={draft}
+            rows={3}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit() } }}
+          />
+          <HStack gap={2} align="center">
+            <select className="composer-select" aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)}>
+              {models.length === 0 ? <option value="">default</option> : models.map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+            {queue.length > 0 ? <Text type="supporting">{queue.length} queued</Text> : null}
+            {running ? <Button label="Stop" icon={<Square size={14} />} variant="destructive" onClick={() => void window.api.backend.cancel()} /> : null}
+            <Button label={running ? "Queue" : "Send"} icon={<Send size={14} />} variant="primary" onClick={submit} />
+          </HStack>
+        </div>
+      </section>
+
+      <aside className="agents-inspector">
+        <Heading level={2}>Context</Heading>
+        <VStack gap={2}>
+          <Text type="supporting">Workspace</Text>
+          <Text>{workspace || "—"}</Text>
+          <Text type="supporting">Session</Text>
+          <Text>{sessionId || thread?.sessionId || "—"}</Text>
+          <Text type="supporting">Model</Text>
+          <Text>{model || "default"}</Text>
+          <Text type="supporting">Last usage</Text>
+          <Text>{usage || "—"}</Text>
+          <Text type="supporting">State</Text>
+          <Text>{running ? "Running (ACP)" : "Idle"}</Text>
+        </VStack>
+      </aside>
+    </div>
+  )
+}

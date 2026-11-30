@@ -109,3 +109,20 @@ loads or calls a model.
   Deferred with reason: main-process fs watcher + push status events move
   to Phase 3, where the file tree/git invalidation actually consumes them;
   the renderer status hub covers Phase 1's status-bar requirement.
+
+- Phase 2 Agents Window: FIRST SLICE DONE 2026-11-30 on branch
+  modernization/phase2-agents (stacked on phase1-shell). Sessions browser
+  (conversations.summaries/get), virtualised transcript (@tanstack/react-
+  virtual), structured cards for plan / tool-update / usage / phase /
+  error ACP events, thought blocks collapsed, markdown via marked +
+  DOMPurify, inline permission cards wired to backend.respondPermission,
+  composer with model picker (backend.models catalog) + prompt queue that
+  drains on run end, context inspector (workspace/session/model/usage/
+  state). Verified on the Mac: typecheck:react OK, build:react OK, unit
+  254/254, real launch with GROK_DESKTOP_UI=react, no render errors.
+  REMAINING Phase 2 work (not claimed): main-process concurrent runs
+  (backend still admits one active run; the queue is the honest bridge),
+  persisting React-originated runs back into conversation threads,
+  shiki/KaTeX/Mermaid rendering, @-file mentions + image paste in the
+  composer, LM Studio loaded-state in the model picker, and deleting the
+  Solid chat (only at full parity).

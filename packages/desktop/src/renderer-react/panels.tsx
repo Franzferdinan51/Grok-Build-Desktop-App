@@ -21,7 +21,7 @@ export function PlaceholderPanel({ section }: { section: SectionId }) {
   )
 }
 
-export function AgentsPanel() {
+export function LegacyAgentsPanel() {
   const [backend, setBackend] = useState<Awaited<ReturnType<typeof window.api.backend.status>> | null>(null)
   const [systemone, setSystemone] = useState<Awaited<ReturnType<typeof window.api.systemone.status>> | null>(null)
 
