@@ -44,6 +44,8 @@
   }
   .rail-btn:hover { opacity: 1; background: var(--color-background-muted, #1d2230); }
   .rail-btn-active { opacity: 1; background: var(--color-background-muted, #1d2230); }
+  .rail-menu-btn { flex: none; }
+  .rail-sep { flex: none; height: 1px; margin: 2px 4px 6px; background: var(--color-background-muted, #2a2f3d); }
   .sidebar {
     grid-area: sidebar;
     width: 220px;
@@ -214,7 +216,10 @@
   @media (max-width: 900px) { .agents-inspector { display: none; } .agents-grid { grid-template-columns: 200px 1fr; } }
   :focus-visible { outline: 2px solid var(--color-border-focus, #8da6ff); outline-offset: 1px; }
   @media (max-width: 760px) {
-    .sidebar { display: none; }
+    /* Narrow: the sidebar leaves the grid. The shell auto-collapses it
+       (sidebar-state.ts); when opened from the hamburger it renders as a
+       drawer over the content, next to the rail. */
+    .sidebar { position: fixed; left: 48px; top: 0; bottom: 0; z-index: 60; box-shadow: 8px 0 24px rgba(0, 0, 0, 0.35); }
     .shell { grid-template-columns: auto 1fr; grid-template-areas: "rail main" "rail status"; }
   }
   /* Browser Agent parity (Phase 9): webview workbench + chat. */
