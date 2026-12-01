@@ -1,4 +1,6 @@
-import { useEffect, useState, lazy, Suspense } from "react"
+import { useEffect, useReducer, useState, lazy, Suspense } from "react"
+import { Menu } from "lucide-react"
+import { initialSidebarState, sidebarReducer } from "./sidebar-state"
 import { Text } from "@astryxdesign/core/Text"
 import { SECTIONS } from "./sections"
 import { useShell, type SectionId } from "./store"
@@ -36,7 +38,18 @@ export function AppShell() {
   const setPaletteOpen = useShell((s) => s.setPaletteOpen)
   const setThemeMode = useShell((s) => s.setThemeMode)
   const [projects, setProjects] = useState<{ id: string; name: string; branch?: string }[]>([])
-  const [sidebarOpen, setSidebarOpen] = useState(true)
+  // Sidebar visibility: hamburger button + Cmd+B toggle it manually;
+  // crossing into the narrow layout (<=760px, where CSS turns the sidebar
+  // into a drawer) auto-collapses it, and widening restores it — unless
+  // the user toggled it themselves (see sidebar-state.ts).
+  const [sidebar, dispatchSidebar] = useReducer(
+    sidebarReducer,
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(max-width: 760px)").matches
+      : false,
+    initialSidebarState,
+  )
+  const sidebarOpen = sidebar.open
 
   useEffect(() => {
     window.api.projects.list().then((p) => setProjects(p.map((x) => ({ id: x.id, name: x.name, branch: x.branch })))).catch(() => {})
@@ -54,16 +67,34 @@ export function AppShell() {
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
         e.preventDefault()
-        setSidebarOpen((v) => !v)
+        dispatchSidebar("toggle")
       }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
   }, [setPaletteOpen])
 
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return
+    const mq = window.matchMedia("(max-width: 760px)")
+    const onChange = (e: MediaQueryListEvent) => dispatchSidebar(e.matches ? "narrow" : "wide")
+    mq.addEventListener("change", onChange)
+    return () => mq.removeEventListener("change", onChange)
+  }, [])
+
   return (
     <div className="shell">
       <nav className="rail" aria-label="Primary">
+        <button
+          className="rail-btn rail-menu-btn"
+          title="Toggle sidebar (⌘B)"
+          aria-label="Toggle sidebar"
+          aria-expanded={sidebarOpen}
+          onClick={() => dispatchSidebar("toggle")}
+        >
+          <Menu size={19} />
+        </button>
+        <div className="rail-sep" aria-hidden="true" />
         {SECTIONS.map((s) => {
           const Icon = s.icon
           return (
