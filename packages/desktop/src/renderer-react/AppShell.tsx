@@ -1,4 +1,4 @@
-import { useEffect, useReducer, lazy, Suspense } from "react"
+import { useEffect, useReducer, useRef, lazy, Suspense } from "react"
 import { Folder, X } from "lucide-react"
 import { initialSidebarState, sidebarReducer } from "./sidebar-state"
 import { Text } from "@astryxdesign/core/Text"
@@ -98,6 +98,14 @@ export function AppShell() {
     mq.addEventListener("change", onChange)
     return () => mq.removeEventListener("change", onChange)
   }, [])
+
+  // Palette "Toggle sidebar" arrives via the shell store nonce; the
+  // sidebar reducer itself stays local to the shell.
+  const sidebarToggleNonce = useShell((s) => s.sidebarToggleNonce)
+  const firstToggleNonce = useRef(sidebarToggleNonce)
+  useEffect(() => {
+    if (sidebarToggleNonce !== firstToggleNonce.current) dispatchSidebar("toggle")
+  }, [sidebarToggleNonce])
 
   const removeMissingProject = (p: ShellProject) => {
     void window.api.projects.remove(p.id).then(async () => {

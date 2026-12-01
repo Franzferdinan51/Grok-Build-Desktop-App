@@ -29,6 +29,11 @@ type ShellState = {
    *  actions go through the shell store, not prop drilling). */
   newChatNonce: number
   requestNewChat: () => void
+  /** Incremented by the palette's "Toggle sidebar" action; AppShell
+   *  watches it and dispatches its sidebar reducer (same cross-view
+   *  action pattern as New chat). */
+  sidebarToggleNonce: number
+  requestSidebarToggle: () => void
   /** Label of the currently running agent run, shown in the status
    *  bar; null when idle. Set by AgentsWindow (UX redesign). */
   activeRunLabel: string | null
@@ -70,6 +75,8 @@ export const useShell = create<ShellState>((set, get) => ({
   },
   newChatNonce: 0,
   requestNewChat: () => set((s) => ({ section: "agents", newChatNonce: s.newChatNonce + 1 })),
+  sidebarToggleNonce: 0,
+  requestSidebarToggle: () => set((s) => ({ sidebarToggleNonce: s.sidebarToggleNonce + 1 })),
   activeRunLabel: null,
   setActiveRunLabel: (activeRunLabel) => set({ activeRunLabel }),
 }))
