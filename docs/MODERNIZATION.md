@@ -537,3 +537,107 @@ exists; it is a small standalone surface, not part of the parity gate).
 GUI verification of the flipped installed build is recorded in the run
 handoff that accompanies this entry; anything found wanting there is a
 follow-up issue, not a silent claim.
+
+
+## Phase 8/9 final close-out — install saga end + verification record (2026-11-30)
+
+The Phase 8/9 close-out entry above said GUI verification of the flipped
+installed build "is recorded in the run handoff". This entry is that
+record, and it supersedes any implication that the verification had
+passed at the time: it had not. Getting the locally installed app to
+launch at all took three more fixes after #28, because the
+`package-local` (`install:mac`) path had three stacked defects:
+
+1. **Missing runtime dependencies (#29, `ea9c3e2`).** The assembled .app
+   shipped only `out/` + `package.json`, but esbuild kept every npm dep
+   external, so `electron-log` / `electron-updater` /
+   `electron-window-state` imports failed MODULE_NOT_FOUND at startup
+   and Electron parked in a modal "JavaScript error in the main process"
+   NSAlert before any window existed. Diagnosed live (process sampled
+   stuck in `-[NSAlert runModal]`, no window, no log lines). Fix: bundle
+   the pure-JS deps into main; copy playwright / playwright-core /
+   node-pty dereferenced into the app.
+
+2. **Transitive dependency resolution (#30, merge `a5334c8`).** The
+   first install run with the #29 script failed: `require.resolve`
+   cannot find `playwright-core` from the desktop package root because
+   it is a *transitive* dep of `playwright` and pnpm isolates it in the
+   `.pnpm` store (reproduced in isolation; resolving through
+   playwright's own directory succeeds — it was NOT an exports-map
+   issue). New `scripts/resolve-runtime-dep.mjs` resolves directly,
+   else through an anchor package, else via entry-point + walk-up;
+   `test:scripts` covers it (3/3). Also gitignores `dist-install/` (a
+   built .app was nearly committed by a stray `git add -A`).
+   Riding along in #30 (`639120e`): the `WorkspaceWatcher emits once
+   for a burst of file writes` test failed twice in CI with
+   `2 !== 1` while passing locally. Root cause: the test's 30 ms
+   debounce is shorter than FSEvents delivery jitter on loaded GitHub
+   macOS runners, so one synchronous burst arrived as two raw events
+   >30 ms apart and fired the debouncer twice (the earlier liveness
+   fix, `0652b6f`, addressed the opposite failure — 0 emits). Test now
+   uses a 300 ms debounce (production uses 250 ms), pauses longer than
+   the debounce between probe writes (continuous probing starved the
+   debounced emit and hung the test locally), flushes in-flight emits
+   before measuring, and always closes the watcher via try/finally.
+   Local: watcher file 5/5, full suite 369/369; CI green after.
+
+3. **Escaping framework symlinks (#31, merge `d12722c`).** With #30 in,
+   the installed app started, created its window, and died ~1 s later:
+   every Electron Helper (GPU, network, renderer) crashed with
+   EXC_BREAKPOINT in
+   `electron::fuses::IsLoadBrowserProcessSpecificV8SnapshotEnabled()`.
+   Root cause: Node `cpSync` canonicalizes symlink targets to absolute
+   paths unless `verbatimSymlinks` is set, and because
+   `node_modules/electron` is itself a pnpm symlink, the assembled .app
+   shipped its framework symlinks (`Versions/Current`, the framework
+   binary, `Resources`) pointing OUT of the bundle into the checkout's
+   `.pnpm` store — the framework loaded from a different bundle than
+   the main executable (proven by `readlink` on the installed app, and
+   by bisection: pristine, renamed, and renamed+app-content copies
+   assembled with `cp -R` all ran fine; only the cpSync bundle
+   crashed). Fix: `verbatimSymlinks: true` on all three bundle copies,
+   plus `assertNoEscapingSymlinks()`, which walks the assembled bundle
+   and fails the install loudly if any symlink resolves outside it.
+
+**Install proof (2026-11-30, after #31):** `install:mac` completes
+with the guard green; the installed app's framework symlinks are
+relative again (`Versions/Current` -> `A`); launching
+`/Applications/Grok Build Desktop.app` reaches "Window ready" in the
+app log with main + GPU + network + renderer processes alive and zero
+new Helper crash reports. Remaining launch noise, both pre-existing
+and non-fatal: the updater logs ENOENT for `app-update.yml` on this
+unsigned local path, and startup logs "Interrupted run recovery
+failed: TypeError: Cannot read properties of undefined (reading
+'map')" — flagged here as a follow-up observation, not introduced by
+these fixes.
+
+**GUI verification — PARTIAL, stated plainly.** A computer-use session
+(cc-5) was opened against the installed app. Its first observation
+showed the React-default Agents view rendering (activity rail,
+sessions list, context inspector with the workspace path and model id
+wrapping inside the column — the `dd9d130` fix — composer with model
+picker). At that point the session's observation result was flagged
+by the system safety check, and per protocol the session was ended
+immediately; no further computer calls were made. The per-item
+checklist was therefore NOT completed: schedule edit form save
+round-trip, Browser Agent UI, Telegram panel, terminal multi-tab,
+per-hunk stage/discard on the prepared scratch repo, SystemOne pin
+toggle round-trip, and Settings dummy-secret round-trip remain
+GUI-unverified (all are covered by unit/integration tests and were
+build-verified, but that is not GUI verification). Nothing was
+toggled, created, or sent during the partial session, so there was
+nothing to restore. Separately: KaTeX/Mermaid transcript rendering
+could not have been verified from history anyway — no stored
+conversation contains math or mermaid content, and no chat model is
+currently loaded in LM Studio (embeddings only), so producing such
+content would require loading a model, which stays Duckets' call.
+Shiki highlighting does have code-bearing conversations in history
+and can be checked in the same future session.
+
+**State at close:** all Phase 8/9 work and all three install fixes are
+merged to main (tip `d12722c` before this entry). The installed app on
+the Mac is the fixed build and launches. Outstanding follow-ups:
+(1) the interrupted-run-recovery TypeError at startup; (2) the
+GUI-verification checklist above, to be run in a fresh session;
+(3) the gateway's duplicate ACP client still lacks the #19 tolerance
+changes (already noted in docs/ACP-V2-READINESS.md).
