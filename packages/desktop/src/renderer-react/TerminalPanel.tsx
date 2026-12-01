@@ -170,7 +170,7 @@ export function TerminalPanel() {
     <div className="terminal-host">
       <div className="ide-tree-head">
         <Heading level={3}>Terminal</Heading>
-        <Text type="supporting">{active ? (active.backend === "pty" ? "node-pty session" : active.backend === "pipe" ? "pipe-shell fallback (no PTY)" : "starting…") : "no session"} · {root || "no workspace"}</Text>
+        <Text type="supporting">{active ? (active.backend === "pipe" ? "Basic shell — no PTY available" : active.backend === "pty" ? "Shell" : "Starting…") : "No session"} · {root ? (root.split("/").filter(Boolean).pop() ?? root) : "no workspace"}</Text>
       </div>
       {tabs.sessions.length > 0 ? (
         <div className="ide-tabs" role="tablist">

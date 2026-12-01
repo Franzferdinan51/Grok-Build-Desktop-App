@@ -23,6 +23,7 @@ export function CommandPalette() {
   const setThemeMode = useShell((s) => s.setThemeMode)
   const requestNewChat = useShell((s) => s.requestNewChat)
   const requestSidebarToggle = useShell((s) => s.requestSidebarToggle)
+  const requestSettingsTab = useShell((s) => s.requestSettingsTab)
 
   const items = useMemo<PaletteItem[]>(() => {
     const nav: PaletteItem[] = SECTIONS.map((s) => {
@@ -45,7 +46,7 @@ export function CommandPalette() {
         id: "action-health",
         label: "Check app health",
         auxiliaryData: { group: "Actions", icon: null },
-        run: () => setSection("settings"),
+        run: () => requestSettingsTab("health"),
       },
       {
         id: "action-toggle-sidebar",
@@ -61,7 +62,7 @@ export function CommandPalette() {
       run: () => setThemeMode(m),
     }))
     return [...nav, ...actions, ...themes]
-  }, [setSection, setThemeMode, requestNewChat, requestSidebarToggle])
+  }, [setSection, setThemeMode, requestNewChat, requestSidebarToggle, requestSettingsTab])
 
   const source = useMemo(
     () => createStaticSource(items, { keywords: (item) => [item.auxiliaryData?.group ?? ""] }),

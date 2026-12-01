@@ -13,6 +13,7 @@ import { Switch } from "@astryxdesign/core/Switch"
 import { Badge } from "@astryxdesign/core/Badge"
 import { EmptyState } from "@astryxdesign/core/EmptyState"
 import { Spinner } from "@astryxdesign/core/Spinner"
+import { StatusDot } from "@astryxdesign/core/StatusDot"
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList"
 import { marked } from "marked"
 import DOMPurify from "dompurify"
@@ -600,21 +601,32 @@ export function HealthPanel() {
 
   return (
     <VStack gap={3}>
-      <Heading level={2}>Health (onboard checks)</Heading>
-      <Text type="supporting">Same checks the grok-local onboard wizard runs, read-only via the preload API.</Text>
+      <Heading level={2}>Health</Heading>
+      <Text type="supporting">Checks that everything the app depends on is reachable.</Text>
       {data ? (
         <>
           {row("grok-local CLI", data.backend.available, `${data.backend.command} ${data.backend.version ?? ""}`.trim())}
           {row("Model catalog", data.models.models.length > 0, `${data.models.models.length} models · default ${data.models.defaultModel ?? "—"}`)}
           {row("SystemOne shim", data.systemone.shimHealthy, `${data.systemone.shimUrl} · ${data.systemone.decisionModel} / ${data.systemone.fastModel}`)}
           {row("LM Studio", data.studio.lmStudio.reachable, `${data.studio.lmStudio.baseUrl} · ${data.studio.lmStudio.loaded} loaded / ${data.studio.lmStudio.total} models`)}
-          {data.studio.configured ? row("Local Studio controller", data.studio.reachable, data.studio.baseUrl) : null}
+          {data.studio.configured ? row("Local Studio controller", data.studio.reachable, data.studio.reachable ? data.studio.baseUrl : `${data.studio.baseUrl} — the controller isn't responding. Check that the Local Studio controller app is running, then re-run the checks.`) : null}
         </>
-      ) : <Text>Probing…</Text>}
+      ) : (
+        <HStack gap={2} align="center"><Spinner size="sm" /><Text type="supporting">Running checks…</Text></HStack>
+      )}
       <Button label="Re-run checks" icon={<RefreshCw size={14} />} onClick={() => void refresh()} />
     </VStack>
   )
 }
+
+const SETTINGS_TABS = [
+  { id: "health", label: "Health" },
+  { id: "appearance", label: "Appearance" },
+  { id: "providers", label: "Providers" },
+  { id: "moa", label: "Mixture of Agents" },
+  { id: "app", label: "App & CLI" },
+] as const
+type SettingsTab = (typeof SETTINGS_TABS)[number]["id"]
 
 export function SettingsPanel() {
   const themeMode = useShell((s) => s.themeMode)
@@ -635,6 +647,18 @@ export function SettingsPanel() {
   const [moa, setMoa] = useState<MoaSettings | null>(null)
   const [moaError, setMoaError] = useState<string | null>(null)
   const [catalogModels, setCatalogModels] = useState<string[]>([])
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("appearance")
+  const [expandedProvider, setExpandedProvider] = useState<string | null>(null)
+  const settingsTabRequest = useShell((st) => st.settingsTabRequest)
+  const clearSettingsTabRequest = useShell((st) => st.clearSettingsTabRequest)
+
+  useEffect(() => {
+    if (!settingsTabRequest) return
+    if ((SETTINGS_TABS as readonly { id: string }[]).some((t) => t.id === settingsTabRequest)) {
+      setSettingsTab(settingsTabRequest as SettingsTab)
+    }
+    clearSettingsTabRequest()
+  }, [settingsTabRequest, clearSettingsTabRequest])
 
   const reloadProviders = useCallback(async () => {
     const list = await window.api.providerSecrets.list()
@@ -748,20 +772,37 @@ export function SettingsPanel() {
   )
 
   return (
-    <VStack gap={5} padding={6}>
-      <Heading level={1}>Settings</Heading>
+    <VStack gap={4} padding={PANEL_PADDING}>
+      <PanelHeader title="Settings" description="Appearance, providers, and app health." />
+      <div className="settings-layout">
+        <nav className="settings-nav" aria-label="Settings sections">
+          {SETTINGS_TABS.map((t) => (
+            <button
+              key={t.id}
+              className={`side-item${settingsTab === t.id ? " side-item-active" : ""}`}
+              aria-current={settingsTab === t.id ? "page" : undefined}
+              onClick={() => setSettingsTab(t.id)}
+            >
+              <Text>{t.label}</Text>
+            </button>
+          ))}
+        </nav>
+        <div className="settings-content">
+      {settingsTab === "appearance" ? (
       <VStack gap={2}>
         <Heading level={2}>Appearance</Heading>
-        <Text type="supporting">Astryx neutral theme mode.</Text>
+        <Text type="supporting">Choose a light or dark appearance, or follow your system.</Text>
         <HStack gap={1} role="group" aria-label="Theme mode">
           {(["system", "light", "dark"] as ThemeMode[]).map((m) => (
             <Button key={m} label={m} variant={themeMode === m ? "primary" : "secondary"} aria-pressed={themeMode === m} onClick={() => setThemeMode(m)} />
           ))}
         </HStack>
       </VStack>
+      ) : null}
+      {settingsTab === "app" ? (
       <VStack gap={2}>
         <Heading level={2}>grok-local CLI</Heading>
-        {backend === null ? <Text>Probing\u2026</Text> : (
+        {backend === null ? <Text>Loading…</Text> : (
           <>
             {kv("Binary", backend.command)}
             {kv("Version", backend.version ?? "\u2014")}
@@ -769,31 +810,41 @@ export function SettingsPanel() {
           </>
         )}
         {update ? kv("Fork update", update.updateAvailable ? `${update.currentVersion} \u2192 ${update.latestVersion} available` : `up to date (${update.currentVersion})`) : null}
-        <Text type="supporting">Display only. The binary is resolved grok-local-first (GROK_LOCAL_PATH, then ~/.local/bin, then PATH); changing the override stays a classic-view / environment action in this phase. The fork updater is grok-local update --check — never the upstream xAI installer.</Text>
+        <Text type="supporting">The grok-local command this app runs. Updates are checked with grok-local's own updater.</Text>
       </VStack>
+      ) : null}
+      {settingsTab === "providers" ? (
       <VStack gap={2}>
         <Heading level={2}>Providers & API keys</Heading>
-        <Text type="supporting">Same surface as the classic Accounts tab, on the same IPC. Secret values are never returned to the renderer — the list carries a configured boolean, not the key — and a saved key is stored by the main process with OS credential encryption. The password field is transient state and is cleared as soon as a save succeeds.</Text>
+        <Text type="supporting">Keys are stored encrypted by the operating system and are never shown here — the app only knows whether a key is saved.</Text>
         {providers === null ? <Text>Loading…</Text> : providers.length === 0 ? <Text type="supporting">No providers configured.</Text> :
           providers.map((pr) => (
             <Card key={pr.id} padding={3}>
               <VStack gap={2}>
                 <HStack gap={2} align="center">
                   <Text weight="semibold">{pr.label}</Text>
-                  <Text type="supporting">{pr.envKey} · key {pr.configured ? "saved" : "not saved"}</Text>
+                  <Badge variant={pr.configured ? "success" : "neutral"} label={pr.configured ? "Key saved" : "No key"} />
+                  <Text type="supporting">{pr.modelId || "no model set"}</Text>
+                  <div style={{ marginLeft: "auto" }}>
+                    <Button label={expandedProvider === pr.id ? "Close" : "Edit"} size="sm" variant="secondary" onClick={() => setExpandedProvider(expandedProvider === pr.id ? null : pr.id)} />
+                  </div>
                 </HStack>
-                <TextInput label="Base URL" value={endpointDrafts[pr.id] ?? ""} onChange={(v) => setEndpointDrafts((old) => ({ ...old, [pr.id]: v }))} />
-                <TextInput label="Model ID" value={modelDrafts[pr.id] ?? ""} onChange={(v) => setModelDrafts((old) => ({ ...old, [pr.id]: v }))} />
-                <HStack gap={2}>
-                  <Button label="Save endpoint" variant="secondary" onClick={() => void saveProviderSettings(pr.id)} />
-                </HStack>
-                <TextInput type="password" label={pr.configured ? "Replace API key" : "API key"} value={secretDrafts[pr.id] ?? ""} onChange={(v) => setSecretDrafts((old) => ({ ...old, [pr.id]: v }))} />
-                <HStack gap={2}>
-                  <Button label="Save key" variant="primary" isDisabled={!secretDrafts[pr.id]?.trim()} onClick={() => void saveSecret(pr.id)} />
-                  {pr.configured ? <Button label="Remove key" variant="secondary" onClick={() => void removeSecret(pr.id)} /> : null}
-                  {isCustomProviderId(pr.id) ? <Button label="Delete provider" variant="secondary" onClick={() => void removeProvider(pr.id)} /> : null}
-                </HStack>
-                {providerErrors[pr.id] ? <Text type="supporting">{providerErrors[pr.id]}</Text> : null}
+                {expandedProvider === pr.id ? (
+                  <>
+                    <TextInput label="Base URL" value={endpointDrafts[pr.id] ?? ""} onChange={(v) => setEndpointDrafts((old) => ({ ...old, [pr.id]: v }))} />
+                    <TextInput label="Model ID" value={modelDrafts[pr.id] ?? ""} onChange={(v) => setModelDrafts((old) => ({ ...old, [pr.id]: v }))} />
+                    <HStack gap={2}>
+                      <Button label="Save endpoint" variant="secondary" onClick={() => void saveProviderSettings(pr.id)} />
+                    </HStack>
+                    <TextInput type="password" label={pr.configured ? "Replace API key" : "API key"} value={secretDrafts[pr.id] ?? ""} onChange={(v) => setSecretDrafts((old) => ({ ...old, [pr.id]: v }))} />
+                    <HStack gap={2}>
+                      <Button label="Save key" variant="primary" isDisabled={!secretDrafts[pr.id]?.trim()} onClick={() => void saveSecret(pr.id)} />
+                      {pr.configured ? <Button label="Remove key" variant="secondary" onClick={() => void removeSecret(pr.id)} /> : null}
+                      {isCustomProviderId(pr.id) ? <Button label="Delete provider" variant="secondary" onClick={() => void removeProvider(pr.id)} /> : null}
+                    </HStack>
+                    {providerErrors[pr.id] ? <Text type="supporting">{providerErrors[pr.id]}</Text> : null}
+                  </>
+                ) : null}
               </VStack>
             </Card>
           ))}
@@ -811,9 +862,11 @@ export function SettingsPanel() {
           </VStack>
         </Card>
       </VStack>
+      ) : null}
+      {settingsTab === "moa" ? (
       <VStack gap={2}>
         <Heading level={2}>Mixture of Agents</Heading>
-        <Text type="supporting">Parallel advisors with one tool-enabled acting aggregator — the classic Advanced-tab form, persisted to the same moa.* store keys both shells read at run time. Advisors remain private and read-only.</Text>
+        <Text type="supporting">Several models answer in parallel; one acting model combines their advice and does the work. Advisors only advise — they never run tools, and their answers stay private.</Text>
         {moa === null ? <Text>Loading…</Text> : (
           <Card padding={3}>
             <VStack gap={2}>
@@ -848,27 +901,32 @@ export function SettingsPanel() {
                   {MOA_EFFORTS.map((effort) => <option key={effort} value={effort}>{effort}</option>)}
                 </select>
               </HStack>
-              <NumberInput label="Advisor budget (tokens · default 600)" value={moa.referenceTokenBudget} onChange={(v) => void saveMoa({ ...moa, referenceTokenBudget: v })} />
+              <NumberInput label="Advisor budget (tokens)" value={moa.referenceTokenBudget} onChange={(v) => void saveMoa({ ...moa, referenceTokenBudget: v })} />
               {moaError ? <Text type="supporting">{moaError}</Text> : null}
             </VStack>
           </Card>
         )}
       </VStack>
+      ) : null}
+      {settingsTab === "app" ? (
       <VStack gap={2}>
         <Heading level={2}>App</Heading>
         {kv("Desktop version", appVersion ?? "\u2014")}
       </VStack>
-      <HealthPanel />
+      ) : null}
+      {settingsTab === "health" ? <HealthPanel /> : null}
+      {settingsTab === "app" ? (
       <VStack gap={2}>
-        <Heading level={2}>Still in the classic view</Heading>
+        <Heading level={2}>Not here yet</Heading>
         <Text type="supporting">
-          These settings have no safe read/write path in the React shell yet and remain in the classic (Solid) UI — listed
-          honestly rather than half-migrated:
-          run defaults (transport, permission mode, allow/deny/tool lists); schedule creation;
-          memory paths and embedding choice; host-control scripts. Nothing here is duplicated — one home per setting.
-          Provider key entry, provider endpoints, custom providers and the MoA form above are at parity with the classic UI.
+          A few settings still live in the classic view: run defaults (transport, permission mode, allow/deny lists),
+          memory paths and embedding choice, and host-control scripts. Everything else — providers, keys,
+          Mixture of Agents, schedules — is set here.
         </Text>
       </VStack>
+      ) : null}
+        </div>
+      </div>
     </VStack>
   )
 }
@@ -938,7 +996,7 @@ export function RuntimePanel() {
       setStatus(await window.api.systemone.status())
     } catch (e) {
       setPinError(e instanceof Error ? e.message : String(e))
-      notify({ kind: "error", title: "Pin save failed", body: e instanceof Error ? e.message : String(e) })
+      notify({ kind: "error", title: "Couldn't save pins", body: e instanceof Error ? e.message : String(e) })
     } finally {
       setPinBusy(false)
     }
@@ -947,35 +1005,42 @@ export function RuntimePanel() {
   const route = (status?.lastDecision ?? null) as LastRoute | null
 
   return (
-    <VStack gap={4} padding={6}>
-      <HStack gap={3} align="center">
-        <Heading level={1}>Runtime — SystemOne / D1</Heading>
-        <Button label="Refresh" icon={<RefreshCw size={14} />} onClick={() => void refresh()} />
-      </HStack>
-      {error ? <Text>Probe failed — {error}</Text> : null}
-      {!status && !error ? <Text>Probing…</Text> : null}
+    <VStack gap={4} padding={PANEL_PADDING}>
+      <PanelHeader
+        title="Runtime"
+        description="SystemOne — the decision layer that picks models and thinking effort."
+        actions={<Button label="Refresh" icon={<RefreshCw size={14} />} onClick={() => void refresh()} />}
+      />
+      {error ? <Text>Couldn't reach SystemOne — {error}</Text> : null}
+      {!status && !error ? (
+        <HStack gap={2} align="center"><Spinner size="sm" /><Text type="supporting">Checking SystemOne…</Text></HStack>
+      ) : null}
       {status ? (
         <>
           <Card padding={4} variant={status.shimHealthy ? "green" : "red"}>
             <VStack gap={2}>
-              <Heading level={2}>Decision shim</Heading>
-              {routeRow("Health", status.shimHealthy ? "healthy" : "down")}
-              {routeRow("URL", status.shimUrl)}
-              <Text type="supporting">The shim is a local HTTP service (SystemOne). This panel only reads its /healthz liveness — it never calls a decision endpoint or a model.</Text>
+              <Heading level={2}>Decision service</Heading>
+              <HStack gap={2} align="center">
+                <StatusDot variant={status.shimHealthy ? "success" : "error"} label="Decision service health" />
+                <Text>{status.shimHealthy ? "Healthy" : "Not responding"}</Text>
+              </HStack>
+              <Text type="supporting">{status.shimUrl} — a small local service that answers SystemOne's decisions. This panel only checks that it's alive.</Text>
             </VStack>
           </Card>
           <Card padding={4}>
             <VStack gap={2}>
-              <Heading level={2}>D1 decision pair</Heading>
-              {routeRow("Decision model", status.decisionModel)}
-              {routeRow("Fast model", status.fastModel)}
-              <Text type="supporting">The pair (d1-2b / d1-omni-2b) is a grok-local constant; the shim health endpoint does not report it.</Text>
+              <Heading level={2}>Decision models</Heading>
+              <MetadataList>
+                <MetadataListItem label="Decision model">{status.decisionModel}</MetadataListItem>
+                <MetadataListItem label="Fast model">{status.fastModel}</MetadataListItem>
+              </MetadataList>
+              <Text type="supporting">The two models SystemOne decides with. They're set by grok-local and don't change here.</Text>
             </VStack>
           </Card>
           <Card padding={4}>
             <VStack gap={2}>
               <Heading level={2}>Pins</Heading>
-              {routeRow("model_selection", status.modelSelection)}
+              <Text type="supporting">Model selection</Text>
               <HStack gap={2}>
                 {(["pinned", "auto"] as const).map((mode) => (
                   <Button
@@ -988,7 +1053,8 @@ export function RuntimePanel() {
                   />
                 ))}
               </HStack>
-              {routeRow("thinking", status.thinking)}
+              <Text type="supporting">Pinned uses the model you picked. Auto lets SystemOne choose per task — choosing Auto here never loads or unloads a model by itself.</Text>
+              <Text type="supporting">Thinking effort</Text>
               <HStack gap={2}>
                 {THINKING_LEVELS.map((level) => (
                   <Button
@@ -1001,19 +1067,13 @@ export function RuntimePanel() {
                   />
                 ))}
               </HStack>
-              {pinError ? <Text>Pin save failed — {pinError}</Text> : null}
-              <Text type="supporting">
-                Pinned = the app uses the model you picked. Auto = SystemOne chooses the model per task.
-                Thinking: auto lets SystemOne route the reasoning effort per task; any other level pins it.
-                Saving writes only these two values in ~/.grok-local/config.toml [systemone] and takes effect on the
-                next grok-local run/session — a running session keeps its current pins. It is a config write only:
-                switching model_selection to auto never loads or unloads a model by itself.
-              </Text>
+              {pinError ? <Text>Couldn't save — {pinError}</Text> : null}
+              <Text type="supporting">Auto lets SystemOne route the reasoning effort per task; any other level pins it. Changes apply to the next session — a running session keeps its current settings.</Text>
             </VStack>
           </Card>
           <Card padding={4}>
             <VStack gap={2}>
-              <Heading level={2}>Last decision / route evidence</Heading>
+              <Heading level={2}>Last decision</Heading>
               {route ? (
                 <>
                   {route.ts ? routeRow("When", new Date(route.ts * 1000).toLocaleString()) : null}
@@ -1030,10 +1090,10 @@ export function RuntimePanel() {
                   {route.second_opinion != null ? routeRow("Second opinion", typeof route.second_opinion === "string" ? route.second_opinion : JSON.stringify(route.second_opinion)) : null}
                   {route.prune_note ? routeRow("Prune note", route.prune_note) : null}
                   {route.route_error ? routeRow("Route error", route.route_error) : null}
-                  <Text type="supporting">Evidence from ~/.grok-local/systemone-last-route.json — the last route the CLI recorded. The /decide tie-break fires in-loop only when the router is uncertain and thinking is auto; when no tie-break ran, the fields above say so rather than inventing one.</Text>
+                  <Text type="supporting">From the last run SystemOne routed. When it wasn't sure which model or effort to use, a tie-break decision runs automatically — the fields above show whether one did.</Text>
                 </>
               ) : (
-                <Text type="supporting">No route evidence file yet (~/.grok-local/systemone-last-route.json). It appears after grok-local routes a run through SystemOne.</Text>
+                <Text type="supporting">No decisions recorded yet. This fills in after SystemOne routes a run.</Text>
               )}
             </VStack>
           </Card>
@@ -1218,6 +1278,7 @@ export function TelegramPanel() {
   const [token, setToken] = useState("")
   const [notice, setNotice] = useState("")
   const [error, setError] = useState<string | null>(null)
+  const [confirmForget, setConfirmForget] = useState(false)
 
   const refresh = useCallback(async (probe = false) => {
     try {
@@ -1290,33 +1351,45 @@ export function TelegramPanel() {
   const phaseVariant = live && !tg?.lastError ? "green" : tg?.error || tg?.lastError ? "red" : undefined
 
   return (
-    <VStack gap={4} padding={6}>
-      <HStack gap={3} align="center">
-        <Heading level={1}>Agent — Telegram</Heading>
-        <Button label="Refresh" icon={<RefreshCw size={14} />} onClick={() => void refresh(tg ? !tg.polling : false)} />
-      </HStack>
-      {error ? <Text>Status probe failed — {error}</Text> : null}
+    <VStack gap={4} padding={PANEL_PADDING}>
+      <PanelHeader
+        title="Telegram"
+        description="Chat with the agent from your phone."
+        actions={<Button label="Refresh" icon={<RefreshCw size={14} />} onClick={() => void refresh(tg ? !tg.polling : false)} />}
+      />
+      {error ? <Text>Couldn't load Telegram status — {error}</Text> : null}
 
       <HStack gap={2}>
-        <Text weight={hasToken ? "semibold" : "normal"}>1. Bot token{hasToken ? " ✓" : ""}</Text>
-        <Text weight={live ? "semibold" : "normal"}>2. Polling{live ? " ✓" : ""}</Text>
-        <Text weight={chats.allowed.length ? "semibold" : "normal"}>3. Approve a chat{chats.allowed.length ? " ✓" : ""}</Text>
+        {[
+          { label: "Bot token", state: hasToken ? "done" : "todo" },
+          { label: "Polling", state: live ? "done" : hasToken && (tg?.lastError || tg?.error) ? "failed" : "todo" },
+          { label: "Approve a chat", state: chats.allowed.length ? "done" : "todo" },
+        ].map((step, i) => (
+          <Text key={step.label} weight={step.state === "done" ? "semibold" : "normal"}>
+            {i + 1}. {step.label}
+            {step.state === "done" ? " ✓" : step.state === "failed" ? " ✕ — needs attention" : ""}
+          </Text>
+        ))}
       </HStack>
 
       <Card padding={4} variant={phaseVariant}>
-        <Text weight="semibold">
-          {tg ? telegramPhaseLabel(tg) : "Probing…"}
-          {tg?.username ? ` · @${tg.username}` : ""}
-          {tg?.firstName ? ` · ${tg.firstName}` : ""}
-          {tg?.lastError && live ? ` · ${tg.lastError}` : ""}
-        </Text>
+        <VStack gap={1}>
+          <Text weight="semibold">
+            {tg ? telegramPhaseLabel(tg) : "Loading…"}
+            {tg?.username ? ` · @${tg.username}` : ""}
+            {tg?.firstName ? ` · ${tg.firstName}` : ""}
+          </Text>
+          {tg && (tg.lastError || tg.error) ? (
+            <Text type="supporting">{tg.lastError || tg.error} · Last poll: {formatSeen(tg.lastPollAt)}</Text>
+          ) : null}
+        </VStack>
       </Card>
 
       {tg && !hasToken ? (
         <Card padding={4}>
           <VStack gap={3}>
             <Heading level={2}>Pair a dedicated BotFather bot</Heading>
-            <Text type="supporting">Create a bot with BotFather, then paste the token here. It is verified with getMe and stored only through OS credential encryption. The renderer forgets it after submit.</Text>
+            <Text type="supporting">Create a bot with BotFather, then paste its token here. The token is checked with Telegram, stored encrypted on this Mac, and never shown again.</Text>
             <HStack gap={2}>
               <Button label="Open BotFather" variant="secondary" onClick={openBotFather} />
             </HStack>
@@ -1347,7 +1420,16 @@ export function TelegramPanel() {
             {tg.username ? <Button label={`Open @${tg.username}`} variant="secondary" onClick={openBot} /> : null}
             {tg.username ? <Button label="Copy bot link" variant="secondary" onClick={() => copy(`https://t.me/${tg.username}`)} /> : null}
             <Button label="Pause polling" variant="secondary" onClick={() => void disconnect()} />
-            <Button label="Remove token" variant="secondary" onClick={() => void forget()} />
+          </HStack>
+          <HStack gap={2}>
+            {confirmForget ? (
+              <>
+                <Button label="Confirm remove token" variant="destructive" onClick={() => { setConfirmForget(false); void forget() }} />
+                <Button label="Keep token" variant="secondary" onClick={() => setConfirmForget(false)} />
+              </>
+            ) : (
+              <Button label="Remove token" variant="secondary" onClick={() => setConfirmForget(true)} />
+            )}
           </HStack>
           {!tg.polling ? <Text type="supporting">The encrypted token is still on disk. Reconnect starts long polling again without pasting the secret.</Text> : null}
         </VStack>
@@ -1359,7 +1441,6 @@ export function TelegramPanel() {
             <Heading level={2}>Pairing & agent channel</Heading>
             <Switch label="Auto-approve the first incoming chat" value={Boolean(tg.autoApproveFirst)} onChange={(checked) => void autoApprove(checked)} />
             <Text type="supporting">Off by default. Useful for a personal bot. Later chats still need explicit approval.</Text>
-            <Text type="supporting">Hermes/OpenClaw-style channel controls. Grok Build stays the only execution runtime.</Text>
             <Switch label="Groups require @mention or reply" value={Boolean(tg.requireMention)} onChange={(checked) => void agentOptions({ requireMention: checked })} />
             <Switch label="React 👀 / ✅ / ❌ while a task runs" value={tg.reactions !== false} onChange={(checked) => void agentOptions({ reactions: checked })} />
             <Switch label="Quiet progress (notify only finals and approvals)" value={tg.notifications !== "all"} onChange={(checked) => void agentOptions({ notifications: checked ? "important" : "all" })} />
@@ -1420,7 +1501,7 @@ export function TelegramPanel() {
               {routeRow("Allowed chats", String(tg.allowedCount ?? chats.allowed.length))}
               {routeRow("Pending chats", String(tg.pendingCount ?? chats.pending.length))}
             </>
-          ) : <Text>Probing…</Text>}
+          ) : <Text>Loading…</Text>}
         </VStack>
       </Card>
 
@@ -1437,7 +1518,7 @@ export function TelegramPanel() {
               {routeRow("Embeddings", `${mem.embeddingProvider}${mem.embeddingModel ? ` · ${mem.embeddingModel}` : ""}`)}
               {mem.error ? routeRow("Error", mem.error) : null}
             </>
-          ) : <Text>Probing…</Text>}
+          ) : <Text>Loading…</Text>}
           <Text type="supporting">The remote agent recalls from the desktop's long-term memory. Full memory status lives in the Memory section.</Text>
         </VStack>
       </Card>

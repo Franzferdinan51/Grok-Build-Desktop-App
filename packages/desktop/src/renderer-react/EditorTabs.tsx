@@ -140,7 +140,7 @@ export function EditorTabs({ root, activePath, onActivate }: { root: string; act
     })
   }, [dirty, activePath, onActivate])
 
-  if (tabs.length === 0) return <div className="ide-empty"><Text type="supporting">Select a file in the tree to open it.</Text></div>
+  if (tabs.length === 0) return <div className="ide-empty"><Text type="supporting">Select a file in the tree to open it. You are working in {root.split("/").filter(Boolean).pop() ?? root}.</Text></div>
 
   return (
     <>
