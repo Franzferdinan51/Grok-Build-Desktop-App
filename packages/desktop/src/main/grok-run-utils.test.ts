@@ -13,6 +13,12 @@ const running: GrokRunRecord = {
   grokSessionId: "session-1",
 }
 
+test("reconcile tolerates a missing or corrupt runs slice", () => {
+  assert.deepEqual(reconcileInterruptedRuns(undefined as never), [])
+  assert.deepEqual(reconcileInterruptedRuns(null as never), [])
+  assert.deepEqual(reconcileInterruptedRuns("junk" as never), [])
+})
+
 test("orphaned running runs become explicitly interrupted", () => {
   const [recovered] = reconcileInterruptedRuns([running], 5_000)
   assert.equal(recovered?.status, "interrupted")

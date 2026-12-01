@@ -94,6 +94,16 @@ export function updateReadyState(state: DesktopUpdateState, info: Pick<DesktopUp
   }
 }
 
+export const UPDATE_FEED_FILENAME = "app-update.yml"
+
+/** electron-updater reads its feed config from <resources>/app-update.yml,
+ *  which electron-builder writes for real release builds. Local builds
+ *  assembled without electron-builder have no feed file: updates are not
+ *  "in error", they are simply not configured for that build. */
+export function updateFeedConfigured(fileExists: boolean): boolean {
+  return fileExists
+}
+
 export function updateUnsupportedState(state: DesktopUpdateState, reason: string): DesktopUpdateState {
   return {
     phase: "unsupported",
