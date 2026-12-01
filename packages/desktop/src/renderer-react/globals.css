@@ -180,10 +180,17 @@
   @media (max-width: 1100px) { .agents-grid { grid-template-columns: 200px 1fr 180px; } .agents-grid-noinspector { grid-template-columns: 200px 1fr; } }
   @media (max-width: 900px) { .agents-inspector { display: none; } .agents-grid { grid-template-columns: 200px 1fr; } }
   :focus-visible { outline: 2px solid var(--color-border-focus, #8da6ff); outline-offset: 1px; }
+  .side-hints { padding: 8px 12px 4px; }
   @media (max-width: 760px) {
     /* Narrow: the shell auto-collapses the SideNav to its icon rail
-       (sidebar-state.ts); the grid already reserves just its column. */
+       (sidebar-state.ts). When the user opens it at this width it must
+       float as a drawer over the content (the pre-redesign behaviour) —
+       in the grid it would crush the main area to a sliver. */
     .shell { grid-template-columns: auto 1fr; grid-template-areas: "nav main" "nav status"; }
+    .shell-nav-open .shell-nav {
+      position: fixed; left: 0; top: 0; bottom: 0; z-index: 60;
+      box-shadow: 8px 0 24px rgba(0, 0, 0, 0.35);
+    }
   }
   /* Browser Agent parity (Phase 9): webview workbench + chat. */
   .browser-react { display: flex; gap: 12px; height: 660px; min-height: 0; }
