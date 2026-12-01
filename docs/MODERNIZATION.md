@@ -641,3 +641,102 @@ the Mac is the fixed build and launches. Outstanding follow-ups:
 GUI-verification checklist above, to be run in a fresh session;
 (3) the gateway's duplicate ACP client still lacks the #19 tolerance
 changes (already noted in docs/ACP-V2-READINESS.md).
+
+---
+
+## Addendum — hamburger toggle, the electron-store shim, and the completed GUI pass (2026-11-30, later)
+
+**PR #33 (merge `420ef23`, feat `b412d2b`) — visible hamburger sidebar toggle.**
+Duckets reported there was no way to collapse the sidebar into a hamburger
+menu: Phase 1 shipped Cmd+B only. The React shell now has a Lucide `Menu`
+button at the top of the always-visible rail (aria-expanded, tooltip naming
+the Cmd+B shortcut, which still works), driven by a pure `sidebar-state.ts`
+reducer (toggle / narrow / wide, remembering a manual collapse across
+resizes; 5 unit tests). At window widths of 760px or less the sidebar
+becomes a fixed drawer instead of `display:none`. CI green on macOS and
+Windows; local typecheck (both configs) clean, unit tests 374/374.
+
+**PRs #34 + #35 (merges `c03e7bf` / `759be53`, fixes `8cd2c0b` / `34956b1`) —
+the packaged app's store was a no-op.** Found while trying to run the GUI
+checklist: the installed app showed "No projects" and "No scheduled tasks"
+while the on-disk store held 5 projects, 100 runs and real telegram state
+(valid JSON, parses in Node). The installed main bundle contained
+`src/shims/electron-store.ts` — a type-only stand-in class (`get` returns
+the default, `set`/`delete` do nothing) that tsconfig `paths` maps
+`electron-store` to so `tsc` skips the conf/type-fest type graph. Both
+build paths honored the mapping at runtime: rollup in the electron-vite
+configs, and esbuild in `scripts/package-local.mjs` — which is the path
+`install:mac` actually uses, so fixing vite alone (#34) changed nothing
+in the installed app; the esbuild alias in package-local (#35) is what
+cured it. Fixes: `electron-store` in `rollupOptions.external` in both
+vite configs; `alias` to the real package entry in package-local's
+esbuild call (bundled, per its pure-JS rule — the package is not copied
+into the .app). Symptoms now gone, all verified in the reinstalled app:
+projects/runs/schedules read from disk, writes persist, and
+`telegram:chats` no longer throws `Cannot read properties of undefined
+(reading 'chatProfiles')`.
+
+**GUI verification — completed (session cc-6, reinstalled fixed build).**
+Every item screenshot-inspected; the session was ended explicitly when
+the GUI work finished.
+
+- Hamburger toggle: PASS. Expanded and collapsed states both clean —
+  labeled sidebar hides, content reflows with no overlap or clipping,
+  status bar intact, aria-expanded flips, re-expand restores.
+- Context-inspector wrapping (`dd9d130`): PASS (from the cc-5 partial
+  pass; re-confirmed by the populated inspector in cc-6).
+- Schedule edit form save round-trip: PASS. A seeded disabled schedule
+  rendered in the panel; Edit opened the form fully prefilled; renaming
+  and saving persisted to the store file with the same id
+  (`schedules:update`, in place). Seed removed afterward by restoring
+  the pre-seed store backup byte-identical (md5 verified).
+- Browser Agent UI: PASS. Session card, agent chat, tab strip, nav +
+  address bar, quick actions and prompt box all render; host-control
+  shows an honest "helper not configured" state. Minor cosmetic:
+  the chat card header crowds the model chip ("tools" wraps).
+- Telegram panel: PASS (post-fix). Real state renders — token on disk,
+  polling paused, authorized chats (@DucketsMcquackin and a group) with
+  Copy id / Revoke, channel toggles, diagnostics. No sends; Reconnect
+  not pressed.
+- Terminal multi-tab: PASS. Live node-pty session in the project cwd;
+  created Terminal 2, switched back to Terminal 1, `pwd` executed and
+  printed the project path.
+- Per-hunk stage/discard: PASS. On a seeded two-hunk change in a
+  scratch repo, "Stage hunk" staged exactly hunk 1 (git-verified:
+  `git diff --cached` held only region A; region B stayed unstaged).
+  Scratch repo restored to both-hunks-unstaged afterward.
+- SystemOne pin toggle round-trip: PASS. thinking auto -> low verified
+  in `~/.grok-local/config.toml`, then back to auto; file md5 returned
+  to its exact pre-check value. `model_selection` stayed `pinned`.
+- Settings: renders PASS (appearance, grok-local CLI card, providers,
+  MoA form, health checks all green). The dummy-secret save round-trip
+  could NOT be executed: the computer-use layer refuses to type into
+  password fields by design (not an app defect); the provider-secrets
+  IPC remains covered by its unit tests. Cosmetic bug noted: the
+  "Still in the classic view" note renders two literal `\u2014` escape
+  sequences instead of em-dashes.
+- Transcript rendering: PARTIAL, unchanged from the cc-5 note.
+  Markdown structure (headings, bold, inline-code chips, aligned
+  tables, tool chips, collapsed Thinking, phase lines) verified
+  visually in stored conversations. Shiki fenced-block highlighting
+  was NOT visually verified — no fenced code block exists in the
+  viewable history of the checked conversations. KaTeX/Mermaid remain
+  not verifiable without a chat model loaded in LM Studio (embeddings
+  only; loading one is Duckets' call).
+
+**New follow-up — no project switcher in the React shell.** The sidebar
+project rows are display-only (`side-item-static`, no click handler),
+and Workspace/Terminal/Review bind to `projects[0]`
+(`WorkspacePanel.tsx` takes the first list entry). Reaching the scratch
+repo for the checks above required reordering the store. The classic
+shell can switch projects; the React shell needs a picker. Also still
+open: the interrupted-run-recovery TypeError at startup, the updater
+`app-update.yml` ENOENT on the unsigned local path, and the gateway ACP
+client tolerance parity (#19). One data note: several stored project
+paths (e.g. `~/Desktop/QwenTest`) no longer exist on disk — the app
+surfaces an honest ENOENT with a dismiss action.
+
+**Final state:** main tip `759be53` (this entry's branch merges it in).
+The installed app is built from that main, launches to a ready window,
+and runs on Duckets' original store (restored byte-identical after the
+seeded checks). Nothing is left toggled, seeded, or sent.
