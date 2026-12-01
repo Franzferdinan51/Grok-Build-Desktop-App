@@ -81,7 +81,7 @@ export function summarizeToolUpdate(content: string): ToolSummary | null {
   }
   if (!target) target = firstString(rec, ["path", "file", "command", "cmd", "url"])
   if (!target) {
-    const args = asRecord(rec.args ?? rec.arguments ?? rec.input)
+    const args = asRecord(rec.args ?? rec.arguments ?? rec.input ?? rec.rawInput)
     if (args) target = firstString(args, ["path", "file", "command", "cmd", "pattern", "query", "url"])
   }
   return { name, target, status: firstString(rec, ["status", "state"]) }

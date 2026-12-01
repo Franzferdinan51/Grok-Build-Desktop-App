@@ -83,6 +83,18 @@
   .queue-chip button { border: none; background: transparent; color: inherit; cursor: pointer; padding: 0 4px; }
   .log-pre { font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto; margin: 6px 0 0; }
   .usage-footer { padding-top: 2px; }
+  /* DSH reading model (P1/P2/P4): process groups, turn footer, live
+     tail indicator. */
+  .process-group { border-left: 2px solid var(--color-background-muted, #2a2f3d); padding-left: 10px; }
+  .process-group-header { display: flex; align-items: center; gap: 6px; background: transparent; border: none; color: inherit; cursor: pointer; font: inherit; font-size: 13px; padding: 2px 0; text-align: left; max-width: 100%; }
+  .process-group-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .process-group-body { display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }
+  .process-live-dot, .turn-live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--color-text-accent, #58a6ff); flex: none; animation: turn-pulse 1.6s ease-in-out infinite; }
+  @keyframes turn-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  @media (prefers-reduced-motion: reduce) { .process-live-dot, .turn-live-dot { animation: none; } }
+  .turn-footer { font-variant-numeric: tabular-nums; }
+  .turn-live { display: flex; align-items: center; gap: 8px; font-size: 13px; opacity: 0.85; font-variant-numeric: tabular-nums; }
+  .work-details-label { display: inline-flex; align-items: center; gap: 6px; }
   .agents-empty .empty-actions { pointer-events: auto; }
   /* UX redesign (data panels): master-detail lists + compact rows. */
   .runs-layout { display: grid; grid-template-columns: minmax(280px, 380px) 1fr; gap: 16px; align-items: start; }
