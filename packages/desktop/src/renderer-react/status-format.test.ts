@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { relativeTime, shortVersion } from "./status-format.ts"
+import { middleTruncate, relativeTime, shortVersion } from "./status-format.ts"
 
 test("shortVersion strips hashes and the redundant product prefix", () => {
   assert.equal(
@@ -18,4 +18,13 @@ test("relativeTime buckets recent timestamps", () => {
   assert.equal(relativeTime(now - 5 * 60_000, now), "5m ago")
   assert.equal(relativeTime(now - 3 * 3_600_000, now), "3h ago")
   assert.equal(relativeTime(now - 2 * 86_400_000, now), "2d ago")
+})
+
+test("middleTruncate keeps short values and elides the middle of long ones", () => {
+  assert.equal(middleTruncate("Scratch", 42), "Scratch")
+  const out = middleTruncate("/Users/duckets/Library/Application Support/@grok-build/desktop/Scratch", 20)
+  assert.equal(out.length, 20)
+  assert.ok(out.startsWith("/Users/du"))
+  assert.ok(out.endsWith("/Scratch"))
+  assert.ok(out.includes("…"))
 })

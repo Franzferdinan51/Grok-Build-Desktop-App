@@ -18,9 +18,14 @@ import { Heading } from "@astryxdesign/core/Heading"
 import { Text } from "@astryxdesign/core/Text"
 import { Card } from "@astryxdesign/core/Card"
 import { Button } from "@astryxdesign/core/Button"
-import { Send, Square } from "lucide-react"
+import { CheckCircle2, Circle, CircleDot, Copy, PanelRight, Send, Square, X } from "lucide-react"
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList"
+import { StatusDot } from "@astryxdesign/core/StatusDot"
+import { TextInput } from "@astryxdesign/core/TextInput"
 import { notify, useShell } from "./store"
 import { needsRichRendering, RICH_SANITIZE_OPTIONS } from "./rich-content"
+import { cleanSessionTitle, firstLinePreview, formatUsage, parsePlanEntries, parseUsage, summarizeToolUpdate } from "./transcript-events"
+import { middleTruncate, relativeTime } from "./status-format"
 import { buildThreadFromLive } from "./thread-persist"
 import { activeWorkspaceProject } from "./project-select"
 import { applyMention, filterMentionFiles, findMentionQuery, type MentionQuery } from "./composer-mentions"
@@ -30,7 +35,12 @@ type PermissionRequest = Parameters<Parameters<typeof window.api.backend.onPermi
 type Thread = Awaited<ReturnType<typeof window.api.conversations.get>>
 type Summary = Awaited<ReturnType<typeof window.api.conversations.summaries>>[number]
 
-type LogEntry = { kind: "text" | "thought" | "error" | "phase" | "plan" | "tool" | "usage"; content: string }
+type LogEntry = {
+  kind: "text" | "thought" | "error" | "phase" | "plan" | "tool" | "usage"
+  content: string
+  /** Consecutive identical tool calls aggregate into one counted row. */
+  repeat?: number
+}
 type LiveMsg = { role: "user" | "assistant"; logs: LogEntry[]; id?: string; createdAt?: number }
 
 /** Resolved dark mode (shell theme + OS preference), same pattern as EditorTabs. */
@@ -84,35 +94,90 @@ function Markdown({ source }: { source: string }) {
   return <div className="md" dangerouslySetInnerHTML={{ __html: richHtml ?? plainHtml }} />
 }
 
+function prettyJson(content: string): string {
+  try {
+    return JSON.stringify(JSON.parse(content), null, 2)
+  } catch {
+    return content
+  }
+}
+
+function PlanIcon({ status }: { status: string }) {
+  if (status === "completed") return <CheckCircle2 size={14} />
+  if (status === "in_progress" || status === "inProgress") return <CircleDot size={14} />
+  return <Circle size={14} />
+}
+
 function LogCard({ log }: { log: LogEntry }) {
   if (log.kind === "text") return <Markdown source={log.content} />
-  if (log.kind === "thought")
+  if (log.kind === "thought") {
+    const preview = firstLinePreview(log.content)
     return (
       <details className="log-details">
-        <summary>Thinking</summary>
+        <summary>{preview ? `Thinking — ${preview}` : "Thinking"}</summary>
         <Text type="supporting">{log.content}</Text>
       </details>
     )
-  if (log.kind === "plan")
+  }
+  if (log.kind === "plan") {
+    const entries = parsePlanEntries(log.content)
+    if (entries) {
+      return (
+        <Card padding={3} variant="blue">
+          <VStack gap={1}>
+            <Text weight="semibold">Plan</Text>
+            {entries.map((e, i) => (
+              <HStack key={i} gap={2} align="center">
+                <PlanIcon status={e.status} />
+                <Text>{e.content}</Text>
+              </HStack>
+            ))}
+          </VStack>
+        </Card>
+      )
+    }
     return (
-      <Card padding={3} variant="blue">
-        <Text weight="semibold">Plan</Text>
-        <Text>{log.content}</Text>
-      </Card>
+      <details className="log-details">
+        <summary>Plan</summary>
+        <pre className="log-pre">{prettyJson(log.content)}</pre>
+      </details>
     )
-  if (log.kind === "tool")
+  }
+  if (log.kind === "tool") {
+    const sum = summarizeToolUpdate(log.content)
+    const summary = sum
+      ? `${sum.name}${sum.target ? ` — ${sum.target}` : ""}${sum.status ? ` · ${sum.status}` : ""}${(log.repeat ?? 1) > 1 ? ` ×${log.repeat}` : ""}`
+      : firstLinePreview(log.content, 80) || "Tool call"
     return (
-      <Card padding={3} variant="muted">
-        <Text weight="semibold">Tool</Text> <Text>{log.content}</Text>
-      </Card>
+      <details className="log-details">
+        <summary>{summary}</summary>
+        <pre className="log-pre">{prettyJson(log.content)}</pre>
+      </details>
     )
+  }
+  if (log.kind === "usage") {
+    const info = parseUsage(log.content)
+    if (info) {
+      return (
+        <div className="usage-footer">
+          <Text type="supporting">{formatUsage(info)}</Text>
+        </div>
+      )
+    }
+    return (
+      <details className="log-details">
+        <summary>Usage details</summary>
+        <pre className="log-pre">{prettyJson(log.content)}</pre>
+      </details>
+    )
+  }
   if (log.kind === "error")
     return (
       <Card padding={3} variant="red">
-        <Text>{log.content}</Text>
+        <Text weight="semibold">Error</Text> <Text>{log.content}</Text>
       </Card>
     )
-  return <Text type="supporting">{log.kind === "usage" ? `Usage: ${log.content}` : log.content}</Text>
+  return <Text type="supporting">{log.content}</Text>
 }
 
 export function AgentsWindow() {
@@ -128,6 +193,8 @@ export function AgentsWindow() {
   const [permission, setPermission] = useState<PermissionRequest | null>(null)
   const [sessionId, setSessionId] = useState<string>("")
   const [usage, setUsage] = useState<string>("")
+  const [sessionQuery, setSessionQuery] = useState("")
+  const [inspectorOpen, setInspectorOpen] = useState(true)
   const [workspace, setWorkspace] = useState<string>("")
   const [mention, setMention] = useState<(MentionQuery & { files: string[]; index: number }) | null>(null)
   const [attachments, setAttachments] = useState<{ name: string; dataUrl: string }[]>([])
@@ -159,12 +226,31 @@ export function AgentsWindow() {
     }).catch(() => {})
   }, [refreshSummaries])
 
+  const setActiveRunLabel = useShell((s) => s.setActiveRunLabel)
   const shellProjects = useShell((s) => s.projects)
   const shellActiveId = useShell((s) => s.activeProjectId)
   useEffect(() => {
     const active = activeWorkspaceProject(shellProjects, shellActiveId)
     if (active) setWorkspace(active.path)
   }, [shellProjects, shellActiveId])
+
+  // Feed the status bar's live run indicator (UX-1 store field).
+  useEffect(() => {
+    setActiveRunLabel(running ? (thread ? cleanSessionTitle(thread.title) : "New session") : null)
+  }, [running, thread, setActiveRunLabel])
+  useEffect(() => () => setActiveRunLabel(null), [setActiveRunLabel])
+
+  // Cmd+. toggles the context inspector (UX redesign keyboard rule).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === ".") {
+        e.preventDefault()
+        setInspectorOpen((o) => !o)
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
 
   const appendLog = useCallback((log: LogEntry) => {
     const msgs = [...liveRef.current]
@@ -174,6 +260,14 @@ export function AgentsWindow() {
     const prev = logs[logs.length - 1]
     if (prev && prev.kind === log.kind && (log.kind === "text" || log.kind === "thought")) {
       logs[logs.length - 1] = { kind: log.kind, content: prev.content + log.content }
+    } else if (prev && log.kind === "tool" && prev.kind === "tool") {
+      // Consecutive identical tool calls aggregate into one counted row
+      // instead of a wall of duplicate cards (UX redesign).
+      const a = summarizeToolUpdate(prev.content)
+      const b = summarizeToolUpdate(log.content)
+      if (a && b && a.name === b.name && a.target === b.target) {
+        logs[logs.length - 1] = { ...prev, repeat: (prev.repeat ?? 1) + 1 }
+      } else logs.push(log)
     } else logs.push(log)
     msgs[msgs.length - 1] = { ...last, logs }
     setLiveBoth(msgs)
@@ -286,21 +380,25 @@ export function AgentsWindow() {
       }
       reader.readAsDataURL(file)
     }
-    notify({ kind: "info", title: "Image attached — not sent", body: "grok-local ACP accepts text prompts today, so pasted images are held in the composer only." })
+    notify({ kind: "info", title: "Image attached — not sent", body: "grok-local accepts text prompts today, so pasted images are held in the composer only." })
+  }
+
+  const dispatchPrompt = (prompt: string) => {
+    if (runningRef.current) {
+      setQueueBoth([...queueRef.current, prompt])
+      notify({ kind: "info", title: "Queued", body: "Will send when the current session finishes." })
+    } else void send(prompt)
   }
 
   const submit = () => {
     const prompt = draft.trim()
     if (!prompt) return
     if (attachments.length) {
-      notify({ kind: "info", title: "Images not sent", body: "This run is text-only: grok-local ACP has no image prompt support yet. Attachments stay in the composer." })
+      notify({ kind: "info", title: "Images not sent", body: "This run is text-only: grok-local accepts text prompts today. Attachments stay in the composer." })
     }
     setDraft("")
     setMention(null)
-    if (runningRef.current) {
-      setQueueBoth([...queueRef.current, prompt])
-      notify({ kind: "info", title: "Queued", body: "Will send when the current run finishes." })
-    } else void send(prompt)
+    dispatchPrompt(prompt)
   }
 
   const openThread = async (id: string) => {
@@ -323,6 +421,26 @@ export function AgentsWindow() {
     setUsage("")
   }
 
+  // Palette / menu "New chat" arrives via the shell store nonce (UX-1).
+  const newChatNonce = useShell((s) => s.newChatNonce)
+  const firstChatNonce = useRef(newChatNonce)
+  useEffect(() => {
+    if (newChatNonce !== firstChatNonce.current) {
+      firstChatNonce.current = newChatNonce
+      newChat()
+    }
+  }, [newChatNonce])
+
+  const filteredSummaries = useMemo(() => {
+    const q = sessionQuery.trim().toLowerCase()
+    const base = summaries.slice(0, 40)
+    if (!q) return base
+    return base.filter(
+      (x) => cleanSessionTitle(x.title).toLowerCase().includes(q) || (x.workspace ?? "").toLowerCase().includes(q),
+    )
+  }, [summaries, sessionQuery])
+  const usageInfo = useMemo(() => (usage ? parseUsage(usage) : null), [usage])
+
   const transcript = live
   const virtualizer = useVirtualizer({
     count: transcript.length,
@@ -332,45 +450,86 @@ export function AgentsWindow() {
   })
 
   return (
-    <div className="agents-grid">
+    <div className={inspectorOpen ? "agents-grid" : "agents-grid agents-grid-noinspector"}>
       <aside className="agents-sessions">
-        <HStack gap={2} align="center">
+        <VStack gap={3}>
           <Heading level={2}>Sessions</Heading>
-          <Button label="New chat" size="sm" onClick={newChat} />
-        </HStack>
-        <VStack gap={1}>
-          {summaries.length === 0 ? <Text type="supporting">No saved sessions</Text> :
-            summaries.slice(0, 40).map((s) => (
-              <button key={s.id} className={`side-item${thread?.id === s.id ? " side-item-active" : ""}`} onClick={() => void openThread(s.id)}>
-                <Text>{s.title || "Untitled"}</Text>{" "}
-                <span style={{ whiteSpace: "nowrap" }}><Text type="supporting">{s.messageCount} msgs</Text></span>
-              </button>
-            ))}
+          <div className="new-chat-wrap">
+            <Button label="New chat" variant="primary" onClick={newChat} />
+          </div>
+          <TextInput type="search" label="Search sessions" value={sessionQuery} onChange={setSessionQuery} />
+          <VStack gap={1}>
+            {filteredSummaries.length === 0 ? (
+              <Text type="supporting">
+                {summaries.length === 0
+                  ? "No saved sessions yet — start a chat and it will appear here."
+                  : "No sessions match your search."}
+              </Text>
+            ) : filteredSummaries.map((x) => {
+              const isLive = running && thread?.id === x.id
+              return (
+                <button key={x.id} className={`side-item${thread?.id === x.id ? " side-item-active" : ""}`} onClick={() => void openThread(x.id)}>
+                  <span className="session-title">{cleanSessionTitle(x.title)}</span>
+                  <span className="session-meta">
+                    {isLive ? (
+                      <>
+                        <StatusDot variant="success" label="Running" /> Running ·{" "}
+                      </>
+                    ) : null}
+                    {relativeTime(x.updatedAt)} · {x.messageCount} msgs{x.pinned ? " · Pinned" : ""}
+                  </span>
+                </button>
+              )
+            })}
+          </VStack>
         </VStack>
       </aside>
 
       <section className="agents-main">
+        <div className="agents-toolbar">
+          <Text weight="semibold">{thread ? cleanSessionTitle(thread.title) : "New session"}</Text>
+          <button
+            className="icon-btn"
+            aria-label="Toggle context panel (Cmd+.)"
+            title="Context panel (Cmd+.)"
+            onClick={() => setInspectorOpen((o) => !o)}
+          >
+            <PanelRight size={16} />
+          </button>
+        </div>
         <div className="agents-scroll" ref={scrollRef}>
           <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
             {virtualizer.getVirtualItems().map((vi) => {
               const msg = transcript[vi.index]
               return (
                 <div key={vi.index} data-index={vi.index} ref={virtualizer.measureElement}
-                  style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vi.start}px)`, padding: "6px 16px", boxSizing: "border-box" }}>
+                  style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vi.start}px)`, padding: "6px max(16px, calc(50% - 430px))", boxSizing: "border-box" }}>
                   <Text weight="semibold">{msg.role === "user" ? "You" : "Agent"}</Text>
-                  <VStack gap={2}>
-                    {msg.logs.map((log, i) => <LogCard key={i} log={log} />)}
-                  </VStack>
+                  <div className={msg.role === "user" ? "msg-body msg-user" : "msg-body"}>
+                    <VStack gap={2}>
+                      {msg.logs.map((log, i) => <LogCard key={i} log={log} />)}
+                    </VStack>
+                  </div>
                 </div>
               )
             })}
           </div>
           {transcript.length === 0 ? (
             <div className="agents-empty">
-              <VStack gap={2}>
-                <Heading level={2}>No run yet</Heading>
-                <Text type="supporting">Start a run — ACP streaming, plan/tool/usage cards, permission prompts inline.</Text>
-                <Text type="supporting">Pick a saved session on the left, or type below to start a new one.</Text>
+              <VStack gap={3}>
+                <Heading level={2}>What should we work on?</Heading>
+                <Text type="supporting">
+                  {workspace
+                    ? `Working in ${workspace.split("/").filter(Boolean).pop() ?? workspace}. Ask for a change, an explanation, or a review — or pick a saved session on the left.`
+                    : "Pick a project on the left, then ask for a change, an explanation, or a review."}
+                </Text>
+                <div className="empty-actions">
+                  <HStack gap={2}>
+                    <Button label="Explain this codebase" size="sm" onClick={() => dispatchPrompt("Explain this codebase: what it does, how it is structured, and where the important pieces live.")} />
+                    <Button label="Find and fix a bug" size="sm" onClick={() => dispatchPrompt("Look for the most likely bug in this codebase, explain what causes it, and fix it.")} />
+                    <Button label="Review my uncommitted changes" size="sm" onClick={() => dispatchPrompt("Review my uncommitted changes and tell me what needs attention before committing.")} />
+                  </HStack>
+                </div>
               </VStack>
             </div>
           ) : null}
@@ -380,6 +539,7 @@ export function AgentsWindow() {
           <Card padding={3} variant="yellow">
             <VStack gap={2}>
               <Text weight="semibold">Permission requested{permission.title ? `: ${permission.title}` : ""}</Text>
+              <Text type="supporting">The agent is paused until you answer.</Text>
               <HStack gap={2}>
                 {permission.options.map((o) => (
                   <Button key={o.optionId ?? o.name} label={o.name ?? o.optionId ?? "Allow"}
@@ -396,10 +556,25 @@ export function AgentsWindow() {
         ) : null}
 
         <div className="composer">
+          {queue.length > 0 ? (
+            <div className="queue-chips" aria-label="Queued prompts">
+              {queue.map((q, i) => (
+                <span key={i} className="queue-chip">
+                  <span className="queue-chip-text">{q}</span>
+                  <button
+                    aria-label="Remove queued prompt"
+                    onClick={() => setQueueBoth(queueRef.current.filter((_, j) => j !== i))}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : null}
           <textarea
             ref={textareaRef}
             className="composer-input"
-            placeholder="Ask grok-local… (Enter to send, Shift+Enter for newline, @ for files)"
+            placeholder="Ask grok-local…"
             value={draft}
             rows={3}
             onChange={(e) => { setDraft(e.target.value); void refreshMention(e.target.value, e.target.selectionStart ?? e.target.value.length) }}
@@ -432,7 +607,7 @@ export function AgentsWindow() {
                   <button aria-label={`Remove ${a.name}`} onClick={() => setAttachments(attachments.filter((_, j) => j !== i))}>×</button>
                 </span>
               ))}
-              <Text type="supporting">Images are held locally only — grok-local ACP accepts text prompts today.</Text>
+              <Text type="supporting">Images are held locally only — grok-local accepts text prompts today.</Text>
             </div>
           ) : null}
           <HStack gap={2} align="center">
@@ -443,28 +618,64 @@ export function AgentsWindow() {
                 return <option key={m} value={m}>{`${m}${info?.loaded ? " ● loaded" : ""}${ctx}`}</option>
               })}
             </select>
-            {queue.length > 0 ? <Text type="supporting">{queue.length} queued</Text> : null}
             {running ? <Button label="Stop" icon={<Square size={14} />} variant="destructive" onClick={() => void window.api.backend.cancel(currentRunRef.current || undefined)} /> : null}
             <Button label={running ? "Queue" : "Send"} icon={<Send size={14} />} variant="primary" onClick={submit} />
           </HStack>
+          {transcript.length === 0 && !running ? (
+            <Text type="supporting">Enter to send · Shift+Enter for a new line · @ references a file in the workspace</Text>
+          ) : null}
         </div>
       </section>
 
-      <aside className="agents-inspector">
-        <Heading level={2}>Context</Heading>
-        <VStack gap={2}>
-          <Text type="supporting">Workspace</Text>
-          <Text>{workspace || "—"}</Text>
-          <Text type="supporting">Session</Text>
-          <Text>{sessionId || thread?.sessionId || "—"}</Text>
-          <Text type="supporting">Model</Text>
-          <Text>{model || "default"}</Text>
-          <Text type="supporting">Last usage</Text>
-          <Text>{usage || "—"}</Text>
-          <Text type="supporting">State</Text>
-          <Text>{running ? "Running (ACP)" : "Idle"}</Text>
-        </VStack>
-      </aside>
+      {inspectorOpen ? (
+        <aside className="agents-inspector">
+          <VStack gap={3}>
+            <HStack gap={2} align="center">
+              <Heading level={2}>Context</Heading>
+              <div style={{ marginLeft: "auto" }}>
+                <button className="icon-btn" aria-label="Close context panel" onClick={() => setInspectorOpen(false)}>
+                  <X size={14} />
+                </button>
+              </div>
+            </HStack>
+            <MetadataList>
+              {workspace ? (
+                <MetadataListItem label="Workspace">
+                  <HStack gap={2} align="center">
+                    <span title={workspace}>{middleTruncate(workspace, 34)}</span>
+                    <button
+                      className="icon-btn"
+                      aria-label="Copy workspace path"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(workspace).catch(() => {})
+                        notify({ kind: "info", title: "Copied", body: "Workspace path copied to the clipboard." })
+                      }}
+                    >
+                      <Copy size={12} />
+                    </button>
+                  </HStack>
+                </MetadataListItem>
+              ) : null}
+              {sessionId || thread?.sessionId ? (
+                <MetadataListItem label="Session">
+                  <span title={sessionId || thread?.sessionId}>{middleTruncate(sessionId || thread?.sessionId || "", 24)}</span>
+                </MetadataListItem>
+              ) : null}
+              <MetadataListItem label="State">
+                <HStack gap={2} align="center">
+                  <StatusDot variant={running ? "success" : "neutral"} label="Session state" />
+                  <Text>{running ? "Running" : "Idle"}</Text>
+                </HStack>
+              </MetadataListItem>
+              {usageInfo ? (
+                <MetadataListItem label="Last usage">
+                  <Text>{formatUsage(usageInfo)}</Text>
+                </MetadataListItem>
+              ) : null}
+            </MetadataList>
+          </VStack>
+        </aside>
+      ) : null}
     </div>
   )
 }
