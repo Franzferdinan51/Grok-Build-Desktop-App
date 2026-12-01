@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Grok Build Desktop App — local-first AI coding with Grok CLI",
+  "description": "Grok Build Desktop App \u2014 local-first AI coding with Grok CLI",
   "homepage": "https://github.com/Franzferdinan51/Grok-Build-Desktop-App",
   "author": {
     "name": "Grok Build Desktop",
@@ -16,6 +16,7 @@
     "test:worktree-ui": "node scripts/worktree-ui-smoke.mjs",
     "test:contract": "node scripts/cli-contract.mjs",
     "test:unit": "node --test --experimental-strip-types src/main/*.test.ts src/renderer/*.test.ts src/renderer-react/*.test.ts src/main/telegram/*.test.ts",
+    "test:scripts": "node --test scripts/*.test.mjs",
     "predev": "node scripts/predev.js",
     "dev": "electron-vite dev",
     "prebuild": "node scripts/prebuild.js",
