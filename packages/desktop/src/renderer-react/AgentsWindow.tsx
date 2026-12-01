@@ -8,7 +8,7 @@
  * carry runId), but this window still presents one transcript, so the
  * composer queues prompts while a run is live and drains on end.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { marked } from "marked"
 import DOMPurify from "dompurify"
@@ -33,7 +33,7 @@ import { contextPressure } from "./context-pressure"
 import { createDoubleEscapeDetector } from "./double-escape"
 import { isSessionUnread, markSessionRead, seedReadMarks, type ReadMarks } from "./session-read-state"
 import { activeWorkspaceProject } from "./project-select"
-import { shouldStickToBottom } from "./chat-layout"
+import { shouldStickToBottom, composerHeightFor } from "./chat-layout"
 import { applyMention, filterMentionFiles, findMentionQuery, type MentionQuery } from "./composer-mentions"
 
 type BackendEvent = Parameters<Parameters<typeof window.api.backend.onEvent>[0]>[0]
@@ -438,6 +438,16 @@ export function AgentsWindow() {
     return () => cancelAnimationFrame(raf)
   }, [live, nowTick])
 
+  // Composer auto-grow (teardown C8): one line at rest, growing
+  // with the draft to a capped height — no drag grip, no fixed
+  // three-line box.
+  useLayoutEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = "auto"
+    el.style.height = `${composerHeightFor(el.scrollHeight)}px`
+  }, [draft])
+
   const appendLog = useCallback((log: LogEntry) => {
     setLiveBoth(applyLogAppend(liveRef.current, log))
   }, [])
@@ -762,6 +772,8 @@ export function AgentsWindow() {
           ) : null}
         </div>
 
+        <div className="composer-zone">
+          <div className="composer-column">
         {permission ? (
           <Card padding={3} variant="yellow">
             <VStack gap={2}>
@@ -800,7 +812,6 @@ export function AgentsWindow() {
           </Card>
         ) : null}
 
-        <div className="composer">
           {queue.length > 0 ? (
             <div className="queue-chips" aria-label="Queued prompts">
               {queue.map((q, i) => (
@@ -816,12 +827,13 @@ export function AgentsWindow() {
               ))}
             </div>
           ) : null}
+          <div className="composer-card">
           <textarea
             ref={textareaRef}
-            className="composer-input"
+            className="composer-input chat-composer-input"
             placeholder="Ask grok-local…"
             value={draft}
-            rows={3}
+            rows={1}
             onChange={(e) => { setDraft(e.target.value); void refreshMention(e.target.value, e.target.selectionStart ?? e.target.value.length) }}
             onPaste={onPaste}
             onKeyDown={(e) => {
@@ -865,20 +877,24 @@ export function AgentsWindow() {
               <Text type="supporting">Images are held locally only — grok-local accepts text prompts today.</Text>
             </div>
           ) : null}
-          <HStack gap={2} align="center">
-            <select className="composer-select" aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)}>
+          <div className="composer-controls">
+            <select className="composer-select chat-model-select" aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)}>
               {models.length === 0 ? <option value="">default</option> : models.map((m) => {
                 const info = modelInfo.get(m)
                 const ctx = info?.contextLength ? ` · ${info.contextLength >= 1000 ? `${Math.round(info.contextLength / 1000)}k` : info.contextLength} ctx` : ""
                 return <option key={m} value={m}>{`${m}${info?.loaded ? " ● loaded" : ""}${ctx}`}</option>
               })}
             </select>
+            <span className="composer-spacer" />
+            {running && draft.trim() ? <Button label="Queue" icon={<Send size={14} />} variant="secondary" onClick={submit} /> : null}
             {running ? <Button label="Stop" icon={<Square size={14} />} variant="destructive" onClick={() => void window.api.backend.cancel(currentRunRef.current || undefined)} /> : null}
-            <Button label={running ? "Queue" : "Send"} icon={<Send size={14} />} variant="primary" onClick={submit} />
-          </HStack>
+            {!running ? <Button label="Send" icon={<Send size={14} />} variant="primary" isDisabled={!draft.trim()} onClick={submit} /> : null}
+          </div>
+          </div>
           {transcript.length === 0 && !running ? (
             <Text type="supporting">Enter to send · Shift+Enter for a new line · @ references a file in the workspace</Text>
           ) : null}
+          </div>
         </div>
       </section>
 
