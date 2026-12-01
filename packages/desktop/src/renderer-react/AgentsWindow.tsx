@@ -18,7 +18,7 @@ import { Heading } from "@astryxdesign/core/Heading"
 import { Text } from "@astryxdesign/core/Text"
 import { Card } from "@astryxdesign/core/Card"
 import { Button } from "@astryxdesign/core/Button"
-import { CheckCircle2, ChevronDown, ChevronRight, Circle, CircleDot, Copy, PanelRight, Send, Square, X } from "lucide-react"
+import { Check, CheckCircle2, ChevronDown, ChevronRight, Circle, CircleDot, Copy, PanelRight, Send, Square, X } from "lucide-react"
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList"
 import { StatusDot } from "@astryxdesign/core/StatusDot"
 import { TextInput } from "@astryxdesign/core/TextInput"
@@ -34,6 +34,7 @@ import { createDoubleEscapeDetector } from "./double-escape"
 import { isSessionUnread, markSessionRead, seedReadMarks, type ReadMarks } from "./session-read-state"
 import { activeWorkspaceProject } from "./project-select"
 import { shouldStickToBottom, composerHeightFor } from "./chat-layout"
+import { groupSessionsByDay } from "./session-groups"
 import { applyMention, filterMentionFiles, findMentionQuery, type MentionQuery } from "./composer-mentions"
 
 type BackendEvent = Parameters<Parameters<typeof window.api.backend.onEvent>[0]>[0]
@@ -269,6 +270,27 @@ function AssistantBody({ msg, msgKey, live, workDetails, groupOpen, onToggleGrou
         </Text>
       ) : null}
     </>
+  )
+}
+
+/** Hover action on a turn: copy its plain text. Fades in on hover
+ *  (or keyboard focus) so the reading surface stays clean. */
+function CopyTurnButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <button
+      type="button"
+      className="turn-copy-btn"
+      aria-label={copied ? "Copied" : "Copy message"}
+      title={copied ? "Copied" : "Copy message"}
+      onClick={() => {
+        void navigator.clipboard?.writeText(text).catch(() => {})
+        setCopied(true)
+        window.setTimeout(() => setCopied(false), 1200)
+      }}
+    >
+      {copied ? <Check size={13} /> : <Copy size={13} />}
+    </button>
   )
 }
 
@@ -650,9 +672,14 @@ export function AgentsWindow() {
     const base = summaries.slice(0, 40)
     if (!q) return base
     return base.filter(
-      (x) => cleanSessionTitle(x.title).toLowerCase().includes(q) || (x.workspace ?? "").toLowerCase().includes(q),
+      (x) =>
+        cleanSessionTitle(x.title).toLowerCase().includes(q) ||
+        (x.workspace ?? "").toLowerCase().includes(q) ||
+        (x.preview ?? "").toLowerCase().includes(q) ||
+        (x.model ?? "").toLowerCase().includes(q),
     )
   }, [summaries, sessionQuery])
+  const sessionGroups = useMemo(() => groupSessionsByDay(filteredSummaries, Date.now()), [filteredSummaries])
   const usageInfo = useMemo(() => (usage ? parseUsage(usage) : null), [usage])
   // Context pressure (P8): last measured prompt vs the selected
   // model's window — null (meter hidden) when either is unknown.
@@ -678,34 +705,58 @@ export function AgentsWindow() {
             <Button label="New chat" variant="secondary" onClick={newChat} />
           </div>
           <TextInput type="search" label="Search sessions" value={sessionQuery} onChange={setSessionQuery} />
-          <VStack gap={1}>
-            {filteredSummaries.length === 0 ? (
-              <Text type="supporting">
-                {summaries.length === 0
-                  ? "No saved sessions yet — start a chat and it will appear here."
-                  : "No sessions match your search."}
-              </Text>
-            ) : filteredSummaries.map((x) => {
-              const isLive = running && thread?.id === x.id
-              const unread = isSessionUnread(x, readMarks, thread?.id ?? null)
-              return (
-                <button key={x.id} className={`side-item${thread?.id === x.id ? " side-item-active" : ""}`} onClick={() => void openThread(x.id)}>
-                  <span className="session-title-row">
-                    {unread ? <span className="unread-dot" aria-label="Unread updates" /> : null}
-                    <span className={`session-title${unread ? " session-title-unread" : ""}`}>{cleanSessionTitle(x.title)}</span>
-                  </span>
-                  <span className="session-meta">
-                    {isLive ? (
-                      <>
-                        <StatusDot variant="success" label="Running" /> Running ·{" "}
-                      </>
-                    ) : null}
-                    {relativeTime(x.updatedAt)} · {x.messageCount} msgs{x.pinned ? " · Pinned" : ""}
-                  </span>
-                </button>
-              )
-            })}
-          </VStack>
+          {filteredSummaries.length === 0 ? (
+            summaries.length === 0 ? (
+              <div className="sessions-empty">
+                <Text weight="semibold">No conversations yet</Text>
+                <Text type="supporting">Start a chat and it will show up here, ready to pick up where you left off.</Text>
+                <Button label="Start a chat" variant="primary" size="sm" onClick={newChat} />
+              </div>
+            ) : (
+              <div className="sessions-empty">
+                <Text type="supporting">No sessions match &ldquo;{sessionQuery.trim()}&rdquo;.</Text>
+                <Button label="Clear search" variant="secondary" size="sm" onClick={() => setSessionQuery("")} />
+              </div>
+            )
+          ) : (
+            <VStack gap={3}>
+              {sessionGroups.map((group) => (
+                <VStack key={group.key} gap={1}>
+                  <Text type="supporting" className="session-group-label">{group.label}</Text>
+                  {group.items.map((x) => {
+                    const isLive = running && thread?.id === x.id
+                    const unread = isSessionUnread(x, readMarks, thread?.id ?? null)
+                    const project = x.workspace ? x.workspace.split("/").filter(Boolean).pop() : ""
+                    return (
+                      <button key={x.id} className={`side-item session-row${thread?.id === x.id ? " side-item-active" : ""}`} onClick={() => void openThread(x.id)}>
+                        <span className="session-title-row">
+                          {unread ? <span className="unread-dot" aria-label="Unread updates" /> : null}
+                          {x.lastRunFailed ? <span className="session-failed-dot" aria-label="Last run failed" /> : null}
+                          <span className={`session-title${unread ? " session-title-unread" : ""}`}>{cleanSessionTitle(x.title)}</span>
+                        </span>
+                        {x.preview ? <span className="session-preview">{x.preview}</span> : null}
+                        <span className="session-meta">
+                          {isLive ? (
+                            <>
+                              <StatusDot variant="success" label="Running" /> Running ·{" "}
+                            </>
+                          ) : null}
+                          {x.lastRunFailed ? <span className="session-failed">Failed · </span> : null}
+                          {relativeTime(x.updatedAt)} · {x.messageCount} msgs{project ? ` · ${project}` : ""}
+                          {x.model ? (
+                            <>
+                              {" · "}
+                              <span className="session-chip">{x.model}</span>
+                            </>
+                          ) : null}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </VStack>
+              ))}
+            </VStack>
+          )}
         </VStack>
       </aside>
 
@@ -733,8 +784,9 @@ export function AgentsWindow() {
           <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
             {virtualizer.getVirtualItems().map((vi) => {
               const msg = transcript[vi.index]
+              const copyText = msg.logs.filter((l) => l.kind === "text").map((l) => l.content).join("\n\n").trim()
               return (
-                <div key={vi.index} data-index={vi.index} ref={virtualizer.measureElement}
+                <div key={vi.index} data-index={vi.index} ref={virtualizer.measureElement} className="turn-item"
                   aria-label={msg.role === "user" ? "Your message" : "Agent reply"}
                   style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vi.start}px)`, padding: "16px max(16px, calc(50% - 400px)) 14px", boxSizing: "border-box" }}>
                   {msg.role === "user" ? (
@@ -759,6 +811,7 @@ export function AgentsWindow() {
                       </VStack>
                     </div>
                   )}
+                  {copyText ? <CopyTurnButton text={copyText} /> : null}
                 </div>
               )
             })}

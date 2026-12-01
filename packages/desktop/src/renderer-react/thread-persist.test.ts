@@ -48,3 +48,22 @@ test("threadTitleFromMessages falls back to New chat", () => {
   assert.equal(threadTitleFromMessages([]), "New chat")
   assert.equal(threadTitleFromMessages([{ role: "assistant", logs: [{ kind: "text", content: "x" }] }]), "New chat")
 })
+
+test("buildThreadFromLive marks lastRunFailed when the last assistant turn has an error log", () => {
+  const failed = buildThreadFromLive({
+    id: "t", workspace: "/ws", messages: [
+      { role: "user", logs: [{ kind: "text", content: "go" }] },
+      { role: "assistant", logs: [{ kind: "error", content: "boom" }] },
+    ], now: 1, createId: () => "m",
+  })
+  assert.equal(failed.lastRunFailed, true)
+  const ok = buildThreadFromLive({
+    id: "t", workspace: "/ws", messages: [
+      { role: "user", logs: [{ kind: "text", content: "go" }] },
+      { role: "assistant", logs: [{ kind: "error", content: "boom" }] },
+      { role: "user", logs: [{ kind: "text", content: "retry" }] },
+      { role: "assistant", logs: [{ kind: "text", content: "fixed" }] },
+    ], now: 2, createId: () => "m",
+  })
+  assert.equal(ok.lastRunFailed, undefined)
+})

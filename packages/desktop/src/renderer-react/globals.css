@@ -142,6 +142,24 @@
   .composer-controls { display: flex; align-items: center; gap: 8px; }
   .composer-spacer { flex: 1; }
   .chat-model-select { max-width: 240px; text-overflow: ellipsis; }
+  /* Sessions home + chat identity (design pass, 2026-12-01): grouped
+     friendly session rows, a user bubble you can actually see, hover
+     copy on turns, a composer with designed-object presence. */
+  .session-group-label { text-transform: uppercase; letter-spacing: 0.08em; font-size: 11px; opacity: 0.75; padding: 0 2px; }
+  .session-row { display: flex; flex-direction: column; gap: 2px; align-items: stretch; width: 100%; padding: 8px 10px; border-radius: 10px; }
+  .session-row:hover { background: var(--color-background-muted, #1d2230); }
+  .side-item-active.session-row { box-shadow: inset 2px 0 0 var(--color-text-accent, #58a6ff); }
+  .session-preview { display: block; font-size: 12.5px; opacity: 0.72; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .session-chip { display: inline-flex; align-items: center; border: 1px solid var(--color-background-muted, #2a2f3d); border-radius: 999px; padding: 0 7px; font-size: 11px; line-height: 16px; opacity: 0.9; white-space: nowrap; vertical-align: -3px; }
+  .session-failed { color: var(--color-text-danger, #e5534b); }
+  .session-failed-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--color-text-danger, #e5534b); flex: none; }
+  .sessions-empty { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 14px 12px; border: 1px dashed var(--color-background-muted, #2a2f3d); border-radius: 12px; }
+  .msg-user { background: color-mix(in srgb, var(--color-text-accent, #58a6ff) 13%, var(--color-background-muted, #1d2230)); border: 1px solid color-mix(in srgb, var(--color-text-accent, #58a6ff) 22%, transparent); }
+  .turn-copy-btn { position: absolute; top: 10px; right: max(16px, calc(50% - 400px)); display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; border: 1px solid var(--color-background-muted, #2a2f3d); background: var(--color-background-surface, #101218); color: inherit; cursor: pointer; opacity: 0; transition: opacity 120ms ease; z-index: 2; }
+  .turn-item:hover .turn-copy-btn, .turn-item:focus-within .turn-copy-btn { opacity: 0.92; }
+  .composer-card { box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18); }
+  .composer-card:focus-within { border-color: var(--color-text-accent, #58a6ff); box-shadow: 0 2px 14px rgba(0, 0, 0, 0.28); }
+  .agents-empty { background: radial-gradient(560px 300px at 50% 38%, color-mix(in srgb, var(--color-text-accent, #58a6ff) 7%, transparent), transparent 70%); }
   .composer-input { width: 100%; box-sizing: border-box; border-radius: 8px; padding: 8px; background: transparent; color: inherit; border: 1px solid var(--color-background-muted, #2a2f3d); font: inherit; resize: vertical; }
   .composer-select { background: transparent; color: inherit; border-radius: 6px; padding: 4px; }
   .mention-list { display: flex; flex-direction: column; border: 1px solid var(--color-background-muted, #2a2f3d); border-radius: 8px; overflow: hidden; }

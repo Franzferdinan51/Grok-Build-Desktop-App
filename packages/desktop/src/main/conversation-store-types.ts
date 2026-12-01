@@ -4,5 +4,6 @@ export type StoredChatThread = {
   id: string; workspace: string; title: string; createdAt: number; updatedAt: number
   messages: StoredChatMessage[]; sessionId: string; model?: string; summary?: string
   pinned?: boolean; archived?: boolean; sessionStatus?: "new" | "resumable" | "recovered" | "broken"
+  lastRunFailed?: boolean
 }
-export type StoredChatSummary = Omit<StoredChatThread, "messages"> & { messageCount: number }
+export type StoredChatSummary = Omit<StoredChatThread, "messages"> & { messageCount: number; preview?: string }

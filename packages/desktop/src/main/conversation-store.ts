@@ -58,20 +58,23 @@ export async function listConversationSummaries(workspace?: string): Promise<Sto
   const summaries = await Promise.all(names.map(async (name) => {
     const summaryName = name.replace(/\.json$/, ".summary.json")
     try {
-      return JSON.parse(await readFile(join(directory(), summaryName), "utf8")) as StoredChatSummary
+      const sidecar = JSON.parse(await readFile(join(directory(), summaryName), "utf8")) as StoredChatSummary
+      // Sidecars written before previews existed fall through to the
+      // upgrade path below, exactly like missing sidecars.
+      if (typeof sidecar.preview === "string") return sidecar
     } catch {
       // Older installations do not have sidecars yet. They are upgraded on
       // the next conversation save, while remaining fully readable now.
-      try {
-        const thread = JSON.parse(await readFile(join(directory(), name), "utf8")) as StoredChatThread
-        const summary = conversationSummary(thread)
-        // Upgrade legacy transcript-only files in the background. The current
-        // request still returns immediately, while the next launch can use the
-        // compact sidecar without parsing the large message array.
-        void saveConversation(thread)
-        return summary
-      } catch { return null }
     }
+    try {
+      const thread = JSON.parse(await readFile(join(directory(), name), "utf8")) as StoredChatThread
+      const summary = conversationSummary(thread)
+      // Upgrade legacy/preview-less files in the background. The current
+      // request still returns immediately, while the next launch can use
+      // the compact sidecar without parsing the large message array.
+      void saveConversation(thread)
+      return summary
+    } catch { return null }
   }))
   return summaries.filter((thread): thread is StoredChatSummary => Boolean(thread && (!workspace || thread.workspace === workspace)))
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt)

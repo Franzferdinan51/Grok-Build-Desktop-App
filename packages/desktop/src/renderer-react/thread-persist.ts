@@ -21,6 +21,19 @@ export function threadTitleFromMessages(messages: LiveMessage[]): string {
   return line ? line.slice(0, 80) : "New chat"
 }
 
+/** The sessions list shows a failure marker at a glance: the last
+ *  assistant turn counts as failed when it carries an error log —
+ *  the same signal the turn footer uses. Undefined when the turn
+ *  succeeded (or there is no assistant turn), so a later good run
+ *  clears the marker on the next save. */
+export function lastTurnFailed(messages: LiveMessage[]): boolean | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role !== "assistant") continue
+    return messages[i].logs.some((l) => l.kind === "error") ? true : undefined
+  }
+  return undefined
+}
+
 export function buildThreadFromLive(input: {
   id: string
   existing?: StoredChatThread | null
@@ -52,5 +65,6 @@ export function buildThreadFromLive(input: {
     pinned: existing?.pinned,
     archived: existing?.archived,
     sessionStatus: (input.sessionId || existing?.sessionId) ? "resumable" : (existing?.sessionStatus ?? "new"),
+    lastRunFailed: lastTurnFailed(input.messages),
   }
 }
