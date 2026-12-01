@@ -29,7 +29,8 @@ import { Text } from "@astryxdesign/core/Text"
 import { Card } from "@astryxdesign/core/Card"
 import { Button } from "@astryxdesign/core/Button"
 import { RefreshCw } from "lucide-react"
-import { notify } from "./store"
+import { notify, useShell } from "./store"
+import { activeWorkspaceProject } from "./project-select"
 import { BROWSER_AGENT_DIRECTIVE_SCHEMA, BROWSER_AGENT_SYSTEM_PROMPT, parseBrowserDirective, type BrowserAction } from "./browser-agent-protocol"
 import { appendChatEntry, asUrl, BROWSER_MODEL_STORAGE_KEY, BROWSER_USER_AGENT, buildAgentPrompt, describeAction, MAX_AGENT_STEPS, pageInspectionScript, publicText, wait, type BrowserChatEntry, type BrowserPageState } from "./browser-agent"
 
@@ -121,9 +122,15 @@ export function BrowserPanel() {
       defaultModelRef.current = catalog.defaultModel ?? ""
       setAgentModel((current) => current || catalog.defaultModel || "")
     }).catch(() => {})
-    window.api.projects.list().then((projects) => { if (live && projects[0]) workspaceRef.current = projects[0].path }).catch(() => {})
     return () => { live = false }
   }, [])
+
+  const shellProjects = useShell((s) => s.projects)
+  const shellActiveId = useShell((s) => s.activeProjectId)
+  useEffect(() => {
+    const active = activeWorkspaceProject(shellProjects, shellActiveId)
+    if (active) workspaceRef.current = active.path
+  }, [shellProjects, shellActiveId])
 
   useEffect(() => {
     const el = chatScrollRef.current
