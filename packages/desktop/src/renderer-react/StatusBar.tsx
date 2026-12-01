@@ -6,6 +6,7 @@ import { Spinner } from "@astryxdesign/core/Spinner"
 import { useShell } from "./store"
 import { pickActiveProject } from "./project-select"
 import { shortVersion } from "./status-format"
+import { statusPollIntervalMs } from "./poll-policy"
 
 type Snapshot = {
   backend?: Awaited<ReturnType<typeof window.api.backend.status>>
@@ -19,7 +20,8 @@ function dotVariant(ok: boolean | undefined) {
 }
 
 /** Push-style status hub (renderer side): one poller feeds the whole shell;
- *  30 s cadence, paused while hidden — same discipline as the Solid shell.
+ *  30 s cadence while visible, backing off to 180 s while hidden
+ *  (poll-policy.ts; the poll body also no-ops while hidden).
  *  UX redesign: the bar is glanceable — a dot + a short label per service,
  *  no commit hashes (full versions live in Settings → Health), and a live
  *  run indicator that jumps back to Agents when a run is active. */
@@ -49,11 +51,15 @@ export function StatusBar() {
       }
     }
     void poll()
-    const id = setInterval(() => void poll(), 30_000)
-    const onVis = () => { if (!document.hidden) void poll() }
+    let id = window.setInterval(() => void poll(), statusPollIntervalMs(document.hidden))
+    const onVis = () => {
+      window.clearInterval(id)
+      id = window.setInterval(() => void poll(), statusPollIntervalMs(document.hidden))
+      if (!document.hidden) void poll()
+    }
     document.addEventListener("visibilitychange", onVis)
     return () => {
-      clearInterval(id)
+      window.clearInterval(id)
       document.removeEventListener("visibilitychange", onVis)
     }
   }, [])

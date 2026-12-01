@@ -289,7 +289,26 @@ export function AgentsWindow() {
   const [readMarks, setReadMarks] = useState<ReadMarks>({})
   const marksReadyRef = useRef(false)
   const marksSeededRef = useRef(false)
-  const [inspectorOpen, setInspectorOpen] = useState(true)
+  const [inspectorOpen, setInspectorOpen] = useState(false)
+  const inspectorRef = useRef(false)
+  // The context inspector is a side detail, not a permanent third
+  // column (teardown C12): closed by default, and the user's choice
+  // persists across launches like Work details and read marks.
+  const applyInspector = (open: boolean) => {
+    inspectorRef.current = open
+    setInspectorOpen(open)
+    void window.api.store.set("ui.inspectorOpen", open)
+  }
+  useEffect(() => {
+    let dead = false
+    void window.api.store.get("ui.inspectorOpen").then((v) => {
+      if (!dead && typeof v === "boolean") {
+        inspectorRef.current = v
+        setInspectorOpen(v)
+      }
+    })
+    return () => { dead = true }
+  }, [])
   const workDetails = useShell((s) => s.workDetails)
   const setWorkDetails = useShell((s) => s.setWorkDetails)
   const [groupOpen, setGroupOpen] = useState<Record<string, boolean>>({})
@@ -414,7 +433,7 @@ export function AgentsWindow() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === ".") {
         e.preventDefault()
-        setInspectorOpen((o) => !o)
+        applyInspector(!inspectorRef.current)
       }
     }
     window.addEventListener("keydown", onKey)
@@ -654,9 +673,9 @@ export function AgentsWindow() {
     <div className={inspectorOpen ? "agents-grid" : "agents-grid agents-grid-noinspector"}>
       <aside className="agents-sessions">
         <VStack gap={3}>
-          <Heading level={2}>Sessions</Heading>
+          <Text weight="semibold" className="sessions-heading">Sessions</Text>
           <div className="new-chat-wrap">
-            <Button label="New chat" variant="primary" onClick={newChat} />
+            <Button label="New chat" variant="secondary" onClick={newChat} />
           </div>
           <TextInput type="search" label="Search sessions" value={sessionQuery} onChange={setSessionQuery} />
           <VStack gap={1}>
@@ -692,10 +711,9 @@ export function AgentsWindow() {
 
       <section className="agents-main">
         <div className="agents-toolbar">
-          <Text weight="semibold">{thread ? cleanSessionTitle(thread.title) : "New session"}</Text>
+          <Text className="toolbar-title">{thread ? cleanSessionTitle(thread.title) : "New session"}</Text>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <label className="work-details-label">
-              <Text type="supporting">Work details</Text>
+            <label className="work-details-label" title="Work details">
               <select className="composer-select" aria-label="Work details" value={workDetails} onChange={(e) => setWorkDetails(e.target.value as WorkDetails)}>
                 <option value="standard">Standard</option>
                 <option value="detailed">Detailed</option>
@@ -705,7 +723,7 @@ export function AgentsWindow() {
               className="icon-btn"
               aria-label="Toggle context panel (Cmd+.)"
               title="Context panel (Cmd+.)"
-              onClick={() => setInspectorOpen((o) => !o)}
+              onClick={() => applyInspector(!inspectorRef.current)}
             >
               <PanelRight size={16} />
             </button>
@@ -904,7 +922,7 @@ export function AgentsWindow() {
             <HStack gap={2} align="center">
               <Heading level={2}>Context</Heading>
               <div style={{ marginLeft: "auto" }}>
-                <button className="icon-btn" aria-label="Close context panel" onClick={() => setInspectorOpen(false)}>
+                <button className="icon-btn" aria-label="Close context panel" onClick={() => applyInspector(false)}>
                   <X size={14} />
                 </button>
               </div>
