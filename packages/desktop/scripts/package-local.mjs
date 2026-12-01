@@ -33,15 +33,22 @@ await esbuild({
   format: "esm",
   target: "node20",
   sourcemap: false,
-  packages: "external",
-  external: ["electron", "playwright", "playwright-core", "chromium-bidi"],
+  // Bundle the pure-JS dependencies INTO the main bundle: the assembled
+  // .app ships no node_modules for them (only out/ + package.json), so an
+  // external electron-log/electron-updater/electron-window-state import is
+  // a MODULE_NOT_FOUND at startup, which Electron surfaces as a modal
+  // "JavaScript error in the main process" alert before any window exists.
+  // Only electron (runtime-provided), the Playwright packages (large,
+  // asset-driven) and node-pty (native) stay external; those three are
+  // copied into the app below.
+  external: ["electron", "playwright", "playwright-core", "chromium-bidi", "node-pty"],
   // The bundle is ESM (format above + the installed app's package.json has
   // type:"module"), but src/main sources (e.g. window-factory.ts) use the
   // CommonJS globals __dirname/__filename. Define them from import.meta.url
   // so they resolve to out/main/ at runtime instead of throwing a
   // ReferenceError at startup. ESM bundle only — preload stays CJS.
   banner: {
-    js: "import { fileURLToPath as __gbdFileURLToPath } from 'node:url'; import { dirname as __gbdDirname } from 'node:path'; const __filename = __gbdFileURLToPath(import.meta.url); const __dirname = __gbdDirname(__filename);",
+    js: "import { fileURLToPath as __gbdFileURLToPath } from 'node:url'; import { dirname as __gbdDirname } from 'node:path'; import { createRequire as __gbdCreateRequire } from 'node:module'; const __filename = __gbdFileURLToPath(import.meta.url); const __dirname = __gbdDirname(__filename); const require = __gbdCreateRequire(import.meta.url);",
   },
   logLevel: "info",
 })
@@ -137,6 +144,19 @@ writeFileSync(join(appDir, "package.json"), `${JSON.stringify({
   main: "out/main/index.js",
 }, null, 2)}\n`)
 cpSync(join(root, "out"), join(appDir, "out"), { recursive: true })
+
+// The main bundle keeps playwright / playwright-core / node-pty external
+// (see the esbuild call above), so ship those packages inside the app.
+// Resolve each through the desktop package's own node_modules and copy
+// dereferenced (pnpm store symlinks must not leak into the .app).
+console.log("Copying external runtime packages (playwright, node-pty)\u2026")
+const appNodeModules = join(appDir, "node_modules")
+mkdirSync(appNodeModules, { recursive: true })
+for (const dep of ["playwright", "playwright-core", "node-pty"]) {
+  const depPkgJson = require.resolve(`${dep}/package.json`, { paths: [root] })
+  cpSync(dirname(depPkgJson), join(appNodeModules, dep), { recursive: true, dereference: true })
+}
+
 
 const resources = join(builtApp, "Contents/Resources")
 if (existsSync(join(root, "resources/icon.icns"))) cpSync(join(root, "resources/icon.icns"), join(resources, "icon.icns"))
