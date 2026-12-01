@@ -73,6 +73,16 @@ await esbuild({
   // asset-driven) and node-pty (native) stay external; those three are
   // copied into the app below.
   external: ["electron", "playwright", "playwright-core", "chromium-bidi", "node-pty"],
+  // tsconfig paths map electron-store to the type-only shim in
+  // src/shims/electron-store.ts (so tsc skips the conf/type-fest type
+  // graph), and esbuild honors tsconfig paths -- without this alias the
+  // bundled main silently gets the no-op shim class and the packaged app
+  // loses all store persistence (projects/schedules/settings read as
+  // defaults, writes dropped). Alias to the real package entry so the
+  // genuine electron-store + conf code is bundled, per the pure-JS rule
+  // above. (The electron-vite configs instead list it in
+  // rollupOptions.external; both paths must keep the shim out of runtime.)
+  alias: { "electron-store": require.resolve("electron-store", { paths: [root] }) },
   // The bundle is ESM (format above + the installed app's package.json has
   // type:"module"), but src/main sources (e.g. window-factory.ts) use the
   // CommonJS globals __dirname/__filename. Define them from import.meta.url
