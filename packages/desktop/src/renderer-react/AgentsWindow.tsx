@@ -33,6 +33,7 @@ import { contextPressure } from "./context-pressure"
 import { createDoubleEscapeDetector } from "./double-escape"
 import { isSessionUnread, markSessionRead, seedReadMarks, type ReadMarks } from "./session-read-state"
 import { activeWorkspaceProject } from "./project-select"
+import { shouldStickToBottom } from "./chat-layout"
 import { applyMention, filterMentionFiles, findMentionQuery, type MentionQuery } from "./composer-mentions"
 
 type BackendEvent = Parameters<Parameters<typeof window.api.backend.onEvent>[0]>[0]
@@ -309,6 +310,7 @@ export function AgentsWindow() {
   const runningRef = useRef(false)
   const queueRef = useRef<string[]>([])
   const scrollRef = useRef<HTMLDivElement>(null)
+  const stickRef = useRef(true)
   const runStartRef = useRef(0)
   const escDetectorRef = useRef<((now: number) => boolean) | null>(null)
   if (!escDetectorRef.current) escDetectorRef.current = createDoubleEscapeDetector(500)
@@ -419,6 +421,23 @@ export function AgentsWindow() {
     return () => window.removeEventListener("keydown", onKey)
   }, [])
 
+  // Stick-to-bottom (teardown C13): streaming follows only while
+  // the reader is at the bottom; scrolling away releases the view
+  // until they return or send. Opening a thread starts at the
+  // latest turn, like every chat app.
+  const onTranscriptScroll = () => {
+    const el = scrollRef.current
+    if (el) stickRef.current = shouldStickToBottom({ scrollTop: el.scrollTop, clientHeight: el.clientHeight, scrollHeight: el.scrollHeight })
+  }
+  useEffect(() => {
+    if (!stickRef.current) return
+    const raf = requestAnimationFrame(() => {
+      const el = scrollRef.current
+      if (el && stickRef.current) el.scrollTop = el.scrollHeight
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [live, nowTick])
+
   const appendLog = useCallback((log: LogEntry) => {
     setLiveBoth(applyLogAppend(liveRef.current, log))
   }, [])
@@ -452,6 +471,7 @@ export function AgentsWindow() {
       notify({ kind: "error", title: "No workspace", body: "Add a project first — runs need a working directory." })
       return
     }
+    stickRef.current = true
     runningRef.current = true
     setRunning(true)
     runStartRef.current = Date.now()
@@ -571,11 +591,13 @@ export function AgentsWindow() {
       sessionRef.current = t.sessionId || ""
       if (t.workspace) setWorkspace(t.workspace)
       setLiveBoth(t.messages.map((m) => ({ role: m.role, id: m.id, createdAt: m.createdAt, logs: m.logs.map((l) => ({ kind: l.kind, content: l.content })) })))
+      stickRef.current = true
       acknowledge(t.id, t.updatedAt)
     }
   }
 
   const newChat = () => {
+    stickRef.current = true
     setThread(null)
     threadRef.current = null
     sessionRef.current = ""
@@ -679,17 +701,25 @@ export function AgentsWindow() {
             </button>
           </div>
         </div>
-        <div className="agents-scroll" ref={scrollRef}>
-          <div style={{ height: virtualizer.getTotalSize() + (running ? 30 : 0), position: "relative" }}>
+        <div className="agents-scroll" ref={scrollRef} onScroll={onTranscriptScroll}>
+          <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
             {virtualizer.getVirtualItems().map((vi) => {
               const msg = transcript[vi.index]
               return (
                 <div key={vi.index} data-index={vi.index} ref={virtualizer.measureElement}
-                  style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vi.start}px)`, padding: "6px max(16px, calc(50% - 430px))", boxSizing: "border-box" }}>
-                  <Text weight="semibold">{msg.role === "user" ? "You" : "Agent"}</Text>
-                  <div className={msg.role === "user" ? "msg-body msg-user" : "msg-body"}>
-                    <VStack gap={2}>
-                      {msg.role === "assistant" ? (
+                  aria-label={msg.role === "user" ? "Your message" : "Agent reply"}
+                  style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vi.start}px)`, padding: "16px max(16px, calc(50% - 400px)) 14px", boxSizing: "border-box" }}>
+                  {msg.role === "user" ? (
+                    <div className="turn-user">
+                      <div className="msg-user">
+                        <VStack gap={1}>
+                          {msg.logs.map((log, i) => <LogCard key={i} log={log} />)}
+                        </VStack>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="turn-agent">
+                      <VStack gap={2}>
                         <AssistantBody
                           msg={msg}
                           msgKey={msg.id ?? `m${vi.index}`}
@@ -698,17 +728,15 @@ export function AgentsWindow() {
                           groupOpen={groupOpen}
                           onToggleGroup={toggleGroup}
                         />
-                      ) : (
-                        msg.logs.map((log, i) => <LogCard key={i} log={log} />)
-                      )}
-                    </VStack>
-                  </div>
+                      </VStack>
+                    </div>
+                  )}
                 </div>
               )
             })}
           </div>
           {running && transcript.length > 0 ? (
-            <div className="turn-live" role="status" style={{ position: "absolute", top: virtualizer.getTotalSize(), left: 0, width: "100%", padding: "4px max(16px, calc(50% - 430px))", boxSizing: "border-box" }}>
+            <div className="turn-live" role="status">
               <span className="turn-live-dot" aria-hidden="true" />
               <span>Working · {formatTurnDuration(Math.max(0, nowTick - runStartRef.current))}</span>
             </div>
