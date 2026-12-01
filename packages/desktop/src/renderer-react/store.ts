@@ -24,6 +24,20 @@ type ShellState = {
   activeProjectId: string | null
   setProjects: (projects: ShellProject[], activeId?: string | null) => void
   selectProject: (id: string) => void
+  /** Incremented by palette/menu "New chat" actions; AgentsWindow
+   *  watches it and starts a fresh session (UX redesign: cross-view
+   *  actions go through the shell store, not prop drilling). */
+  newChatNonce: number
+  requestNewChat: () => void
+  /** Incremented by the palette's "Toggle sidebar" action; AppShell
+   *  watches it and dispatches its sidebar reducer (same cross-view
+   *  action pattern as New chat). */
+  sidebarToggleNonce: number
+  requestSidebarToggle: () => void
+  /** Label of the currently running agent run, shown in the status
+   *  bar; null when idle. Set by AgentsWindow (UX redesign). */
+  activeRunLabel: string | null
+  setActiveRunLabel: (label: string | null) => void
 }
 
 let toastSeq = 1
@@ -59,7 +73,16 @@ export const useShell = create<ShellState>((set, get) => ({
       void window.api.store.set("workspace.last", project.path).catch(() => {})
     }
   },
+  newChatNonce: 0,
+  requestNewChat: () => set((s) => ({ section: "agents", newChatNonce: s.newChatNonce + 1 })),
+  sidebarToggleNonce: 0,
+  requestSidebarToggle: () => set((s) => ({ sidebarToggleNonce: s.sidebarToggleNonce + 1 })),
+  activeRunLabel: null,
+  setActiveRunLabel: (activeRunLabel) => set({ activeRunLabel }),
 }))
 
 /** Single notification bus for the React shell (replaces per-view notice signals). */
 export const notify = (t: Omit<Toast, "id">) => useShell.getState().pushToast(t)
+
+export { pickActiveProject }
+export type { ShellProject }
