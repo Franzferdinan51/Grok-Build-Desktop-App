@@ -31,3 +31,15 @@ export function relativeTime(ts: number, now: number = Date.now()): string {
   if (day < 30) return `${day}d ago`
   return new Date(ts).toLocaleDateString()
 }
+
+/** Middle-truncate a long path or id for one-line display:
+ *  "/Users/…/desktop/Scratch" — keeps the head and tail, which are the
+ *  parts a user recognises. The full value belongs in a title tooltip
+ *  or behind a copy action. */
+export function middleTruncate(value: string, max = 42): string {
+  if (value.length <= max) return value
+  const keep = max - 1
+  const head = Math.ceil(keep / 2)
+  const tail = Math.floor(keep / 2)
+  return `${value.slice(0, head)}…${value.slice(value.length - tail)}`
+}
