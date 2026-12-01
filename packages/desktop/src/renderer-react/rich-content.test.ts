@@ -8,6 +8,7 @@ import {
   extractMath,
   isInlineMathContent,
   needsRichRendering,
+  RICH_SANITIZE_OPTIONS,
   shikiLangFor,
   splitByFences,
 } from "./rich-content.ts"
@@ -118,4 +119,13 @@ test("shikiLangFor resolves aliases and rejects unknown languages", () => {
 
 test("escapeHtml escapes the dangerous characters", () => {
   assert.equal(escapeHtml(`<a href="x">&</a>`), "&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;")
+})
+
+test("rich sanitize options keep mermaid labels (foreignObject allow-listed)", () => {
+  // Mermaid labels live in <foreignObject>; DOMPurify strips the tag
+  // unless it is explicitly added. Losing this regresses every
+  // diagram to empty boxes.
+  assert.ok(RICH_SANITIZE_OPTIONS.ADD_TAGS.includes("foreignObject"))
+  assert.equal(RICH_SANITIZE_OPTIONS.USE_PROFILES.svg, true)
+  assert.equal(RICH_SANITIZE_OPTIONS.USE_PROFILES.html, true)
 })
