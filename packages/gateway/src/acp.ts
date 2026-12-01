@@ -15,10 +15,44 @@ export type AcpPermissionOption = { optionId: string; name: string; kind: string
 export type AcpPermissionRequest = { options: AcpPermissionOption[]; toolCall?: unknown; title?: string }
 export type AcpPermissionResponse = { outcome: { outcome: "selected"; optionId: string } | { outcome: "cancelled" } }
 
+export type AcpProbe = { protocolVersion: number | null; agentCapabilities: Record<string, any>; authMethodIds: string[] }
+
 export type AcpRunCallbacks = {
   onSession?: (sessionId: string) => void
   onUpdate?: (update: Record<string, any>) => void
+  onProbe?: (probe: AcpProbe) => void
+  onBackgroundWork?: (items: Array<Record<string, any>>) => void
+  onReplayComplete?: () => void
   onPermissionRequest?: (request: AcpPermissionRequest) => Promise<AcpPermissionResponse>
+}
+
+const objectValue = (value: unknown): Record<string, any> => value && typeof value === "object" ? value as Record<string, any> : {}
+const stringValue = (...values: unknown[]) => values.find((value): value is string => typeof value === "string" && Boolean(value.trim()))?.trim()
+
+/** Inspectable snapshot of what the agent actually negotiated at initialize. Mirrors the desktop client (grok-acp.ts). */
+export function acpProbeFromInitialize(initialized: Record<string, any>): AcpProbe {
+  const authMethods = Array.isArray(initialized.authMethods) ? initialized.authMethods : []
+  return {
+    protocolVersion: typeof initialized.protocolVersion === "number" ? initialized.protocolVersion : null,
+    agentCapabilities: objectValue(initialized.agentCapabilities),
+    authMethodIds: authMethods.map((method: any) => stringValue(method?.id)).filter((id): id is string => Boolean(id)),
+  }
+}
+
+/** ACP v2 prompt responses carry the inserted message's id; v1 responses do not. */
+export function promptMessageIdFromResult(completed: Record<string, any>): string | null {
+  return stringValue(completed.messageId, completed.message_id) || null
+}
+
+/** ACP v2 state updates may carry a background-work list (terminals/tool calls/subagents still running). */
+export function backgroundWorkFromUpdate(update: Record<string, any>): Array<Record<string, any>> | null {
+  const list = [update.background, update.backgroundWork, update.background_work].find((value) => Array.isArray(value))
+  return Array.isArray(list) ? list.map((item) => objectValue(item)) : null
+}
+
+/** ACP v2 adds a "paused" tool-call status alongside pending/in_progress/completed/failed. */
+export function isPausedToolUpdate(update: Record<string, any>): boolean {
+  return stringValue(update.status)?.toLowerCase() === "paused"
 }
 
 type Pending = { resolve: (v: any) => void; reject: (e: Error) => void; timer?: NodeJS.Timeout }
@@ -29,7 +63,7 @@ export function runAcpPrompt(
   prompt: string,
   options: { cli: string; cwd: string; model?: string; signal?: AbortSignal },
   callbacks: AcpRunCallbacks = {},
-): Promise<{ text: string; sessionId: string; stopReason: string | null }> {
+): Promise<{ text: string; sessionId: string; stopReason: string | null; probe: AcpProbe | null; messageId: string | null }> {
   return new Promise((resolve, reject) => {
     if (options.signal?.aborted) { reject(new Error("ACP run aborted")); return }
     let child: ChildProcess
@@ -54,6 +88,8 @@ export function runAcpPrompt(
     let output = ""
     let sessionId = ""
     let promptSent = false
+    let probe: AcpProbe | null = null
+    let messageId: string | null = null
     const pending = new Map<number, Pending>()
 
     const terminate = () => { try { child.kill("SIGTERM") } catch { /* already closed */ } }
@@ -71,7 +107,7 @@ export function runAcpPrompt(
       for (const req of pending.values()) if (req.timer) clearTimeout(req.timer)
       pending.clear()
       terminate()
-      resolve({ text: output, sessionId, stopReason })
+      resolve({ text: output, sessionId, stopReason, probe, messageId })
     }
     const send = (message: unknown) => { if (!settled) child.stdin?.write(`${JSON.stringify(message)}\n`) }
     const request = (method: string, params: unknown): Promise<any> => new Promise((res, rej) => {
@@ -123,6 +159,9 @@ export function runAcpPrompt(
         if (!promptSent || message.params?._meta?.isReplay === true) continue
         if (message.method !== "session/update") continue
         const update = (message.params?.update || {}) as Record<string, any>
+        const background = backgroundWorkFromUpdate(update)
+        if (background) callbacks.onBackgroundWork?.(background)
+        if (update.sessionUpdate === "replay_complete") { callbacks.onReplayComplete?.(); continue }
         if (update.sessionUpdate === "agent_message_chunk" && typeof update.content?.text === "string") output += update.content.text
         callbacks.onUpdate?.(update)
       }
@@ -134,6 +173,8 @@ export function runAcpPrompt(
     void (async () => {
       try {
         const initialized = await request("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } } }) as Record<string, any>
+        probe = acpProbeFromInitialize(initialized)
+        callbacks.onProbe?.(probe)
         const authMethods = Array.isArray(initialized.authMethods) ? initialized.authMethods : []
         if (authMethods.some((m: any) => m?.id === "cached_token")) {
           await request("authenticate", { methodId: "cached_token" })
@@ -148,6 +189,7 @@ export function runAcpPrompt(
           prompt: [{ type: "text", text: prompt }],
           _meta: { mode: "agent" },
         }) as Record<string, any>
+        messageId = promptMessageIdFromResult(completed)
         finish(typeof completed.stopReason === "string" ? completed.stopReason : null)
       } catch (error) { fail(error instanceof Error ? error : new Error(String(error))) }
     })()

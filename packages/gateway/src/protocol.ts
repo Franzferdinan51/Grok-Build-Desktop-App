@@ -68,7 +68,7 @@ function envelope<TType extends string, TPayload>(sink: EventSink, type: TType, 
 
 function toolStatus(value: unknown): ToolStatus {
   const s = typeof value === "string" ? value : ""
-  if (s === "completed" || s === "failed" || s === "in_progress" || s === "pending") return s
+  if (s === "completed" || s === "failed" || s === "in_progress" || s === "pending" || s === "paused") return s
   return "in_progress"
 }
 
