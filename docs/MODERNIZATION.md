@@ -740,3 +740,90 @@ surfaces an honest ENOENT with a dismiss action.
 The installed app is built from that main, launches to a ready window,
 and runs on Duckets' original store (restored byte-identical after the
 seeded checks). Nothing is left toggled, seeded, or sent.
+
+---
+
+## Addendum — follow-up list: project switcher, startup noise, cosmetics, gateway ACP parity (2026-11-30, later still)
+
+All four code items shipped as their own PRs, CI green on macOS and
+Windows, merged to main (tip `f0ebc7b` after this batch):
+
+**PR #36 (merge `a8bb740`) — real project switcher in the React shell.**
+The sidebar project rows were display-only and Workspace / Terminal /
+Review / Agents all bound to `projects[0]`. Now: `ProjectSnapshot`
+gains `exists` (main inspection + preload type parity); a pure
+`project-select.ts` (pick / workspace-binding / initial-resolution
+helpers, 3 tests) drives a selection held in the shell store and
+persisted as `ui.activeProjectId` plus the classic `workspace.last`
+path key, so both shells agree. Sidebar rows are clickable with an
+active highlight; `useWorkspaceRoot`, AgentsWindow, BrowserPanel and
+the StatusBar all bind to the active project. A stored project whose
+folder no longer exists is shown with a **Missing** badge and a
+remove affordance; clicking it explains instead of surfacing a raw
+ENOENT, and a missing active project never binds panels (they fall
+back to the first existing project). Empty list renders an explicit
+"No projects yet" state. Unit suite 377.
+
+**PR #37 (merge `c590bbd`) — startup noise.**
+(1) The interrupted-run-recovery TypeError ("Cannot read properties
+of undefined (reading 'map')") root cause: `reconcileInterruptedRuns`
+mapped over the raw store `runs` slice, which can be absent or
+non-array in older/partial configs. Guarded at the crash site and in
+`listGrokRuns` via the existing `storeArray` helper, with regression
+tests for undefined/null/non-array input. (2) The updater
+`app-update.yml` ENOENT: builds assembled without electron-builder
+(the unsigned local `install:mac` path) have no update feed file at
+all. `DesktopUpdater` now detects the missing feed up front (an
+injectable `feedFileExists` keeps it testable) and parks in an honest
+unsupported state — "Updates are not configured in this build" —
+with a single info log; manual checks return that state. Real
+release builds with `app-update.yml` are untouched. Verified after
+reinstall (see below): the fresh startup log contains no recovery
+failure and exactly one updater info line per launch, and both
+launches reached "Window ready".
+
+**PR #38 (merge `7035cc1`) — cosmetics.** The Settings "Still in the
+classic view" note rendered literal `\u2014` sequences: escapes are
+not interpreted in JSX text, only inside JS strings. Three JSX-text
+spots in `panels.tsx` now use the real em-dash character (the
+remaining occurrences are inside quoted strings and render
+correctly). The Browser Agent chat header could not shrink its title
+block, squeezing the supporting line against the model select; the
+header now wraps, the text block flexes with `min-width: 0`, and the
+select flexes within its cap.
+
+**PR #39 (merge `f0ebc7b`) — gateway ACP tolerance parity.** The
+gateway's duplicate ACP client (`packages/gateway/src/acp.ts`) never
+received the desktop #19 work. It now mirrors it: probe surface
+(`AcpProbe`, `acpProbeFromInitialize`, `onProbe`), prompt `messageId`
+(result carries `probe` + `messageId`), background-work extraction
+(`onBackgroundWork`), `replay_complete` handling (`onReplayComplete`,
+not forwarded as a regular update), and `isPausedToolUpdate`. Paused
+status also survives the event mapping: `ToolStatus` gains `paused`
+and the gateway `toolStatus` passes it through instead of mangling it
+to `in_progress`. New `acp.test.ts` (helper tests + a fixture stdio
+run mirroring the desktop v2 test); gateway suite 15/15.
+
+**GUI verification — PARTIAL again, stated plainly.** The app was
+reinstalled from merged main via `install:mac` and relaunched
+alongside a throwaway `--user-data-dir` instance seeded with two
+existing projects, one missing project, and a synthetic conversation
+containing a fenced code block, a KaTeX expression, and a Mermaid
+diagram (the item-5 route works mechanically: the instance launched,
+reached "Window ready", and read the seeded profile). In the GUI
+session (cc-8), the initial activation observation of the REAL app
+showed the new sidebar live: QwenTest, hermes-browser,
+Grok-Build-Desktop-App and Custom-Code-Harness each rendered with a
+Missing badge and a "Remove missing project" button, and Scratch
+rendered normally. The session's next observation result was then
+flagged by the system safety check; per protocol the session was
+ended immediately and no further computer calls were made. NOT
+completed: click-level project switching across panels, the Settings
+note and Browser Agent header visual checks, and the synthetic
+transcript rendering inspection — items 1 and 3 rest on unit tests,
+typechecks, the log evidence above, and the sidebar observation;
+item 5 (Shiki/KaTeX/Mermaid visual verification) remains open with
+the throwaway-profile route proven and ready for a future session.
+The throwaway profile was discarded; the real store is byte-identical
+to its pre-run state (md5 `faede61f…`), and the real app was left
+running from the merged build.
