@@ -44,7 +44,10 @@ test("per-hunk stage then discard against a real temp repo", async () => {
     // Discard the remaining hunk (now index 0 of the fresh working diff):
     // the file on disk must end up HEAD + region 1 only.
     await applyGitHunkAction(root, "note.txt", 0, "discard-hunk")
-    const onDisk = await readFile(`${root}/note.txt`, "utf8")
+    // Git for Windows may materialize CRLF (core.autocrlf) — normalize
+    // like the sibling workspace-tools test does; the assertion is about
+    // WHICH regions survived, not the line-ending flavor.
+    const onDisk = (await readFile(`${root}/note.txt`, "utf8")).replaceAll("\r\n", "\n")
     assert.equal(onDisk, BASE.replace("line 2", "line 2 CHANGED"))
     const after = await run("git", ["diff", "--", "note.txt"], { cwd: root })
     assert.equal(after.stdout, "")
