@@ -827,3 +827,85 @@ the throwaway-profile route proven and ready for a future session.
 The throwaway profile was discarded; the real store is byte-identical
 to its pre-run state (md5 `faede61f…`), and the real app was left
 running from the merged build.
+
+## Addendum — defect-fix verification: install + GUI pass cc-11 (2026-11-30, night)
+
+The three defect fixes from the cc-9 verification (PRs #41, #42, #45)
+were merged but never installed or visually verified — the fix run
+was execution-risk stopped at its final `git pull`. This run finished
+exactly that tail: cleanup, install, one GUI session, this record.
+
+**Cleanup + install.** The disposable seeded instance from the
+root-cause work (pid 92549, `--user-data-dir=/tmp/gbd-seed2`, CDP
+9223) was closed and `/tmp/gbd-seed2` deleted. The app was
+reinstalled via `install:mac` from main tip **`b7aa6df`** (the tip
+when this run started; main later advanced to `7a17cdf` via UX PR
+#47 — the installed build is `b7aa6df`). The installed bundle was
+verified to contain all three fixes before any GUI work: fix commits
+`2e8c40d` (#41), `8b7f1f5` (#42) and `c5e5fc7` (#45) are ancestors of
+`b7aa6df`; `foreignObject` is present in the installed rich-render
+chunk, "Loading files" in the WorkspacePanel chunk, and the
+`max-width:168px` chip rule in the built CSS. The real-app instance
+left running from before the install was still the pre-fix build
+(started 21:47, install landed 22:34), so it was restarted; the GUI
+checks below ran against the new build.
+
+**GUI session cc-11** (ended explicitly with `computer.session`
+end; no computer calls after; no observation was safety-flagged this
+time). Seeded checks used a throwaway `--user-data-dir` profile (the
+proven `seed_profile.py`: Scratch + repo + missing project, and the
+"Rich rendering verification" conversation); the real store was
+never edited. Operational note: a seeded instance launched in the
+same breath as a real-app relaunch quit on its own ~36 s in
+("App quitting — stopping Grok Build task"); relaunching it after
+the real app had settled stayed up. With both instances alive, the
+computer-control window list binds to one instance of the bundle —
+the seeded window only became selectable once the real app was
+closed, and vice versa.
+
+**Defect 1 — Mermaid node labels: STILL BROKEN (FAIL).** In the
+seeded conversation, the flowchart renders its three boxes and
+arrows with **empty boxes in both dark and light themes**
+(screenshots inspected at 3× zoom; no "Start" / "Render" / "Done"
+text anywhere). CDP DOM inspection on the installed build shows why
+the #41 fix was not enough: the three `<foreignObject>` elements now
+survive sanitization (before #41 there were none), but each one is
+**empty** — `<foreignObject width="120" height="20"></foreignObject>`
+— with zero `<text>` elements and no label text anywhere in the
+document. DOMPurify admits the `foreignObject` tag but still strips
+the label HTML inside it (the `<div>`/`<span class="nodeLabel">`
+content Mermaid generates). The #41 regression test asserted the
+tag survives; it did not assert the label content survives, so the
+suite stayed green while the user-facing defect persisted. #41 was
+necessary but insufficient. A real fix has to get the label content
+through the sanitize in the foreignObject context (or switch the
+diagram renderer to SVG text labels) and the regression test must
+assert the rendered label text, not the wrapper tag. Shiki
+highlighting and KaTeX typesetting were re-confirmed correct in
+both themes in the same conversation.
+
+**Defect 2 — Browser Agent header: PASS.** Real app, real window
+width, zoom-verified: "Grok Browser Agent" title and the "Browser
+Use loop · 0 WebMCP/page tools" subtitle are stacked on separate
+lines with a clear gap (no "AgentBrowser" run-together), and the
+model chip truncates with a real ellipsis ("tess-4.5-26b-a3b-p…")
+with the chevron sitting clear of the text instead of touching the
+last character.
+
+**Defect 3 — Workspace loading flash: PASS (minimum criterion).**
+Switching projects Scratch → Grok-Build-Desktop-App in the seeded
+instance populated the file tree correctly, and no false "No files
+found in this workspace" message appeared at any observed point.
+The "Loading files…" frame itself was not captured: the tree
+populated within ~400 ms of the click, faster than the screenshot
+round-trip, so the loader's visual state rests on the code path and
+the absence of the false message rather than a captured frame.
+
+**State left behind.** All seeded instances closed; the throwaway
+profile `/tmp/gbd-seed2` deleted; the real app (pid 12857) left
+running from the `b7aa6df` build with the Browser panel open; no
+state-changing clicks were made in the real app (navigation and
+scrolling only); no LM Studio models were loaded or unloaded; no
+Telegram sends. Outstanding after this addendum: the Mermaid label
+content fix described above — the only one of the three cc-9
+defects not closed.
