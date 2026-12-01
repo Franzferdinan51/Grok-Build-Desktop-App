@@ -1014,3 +1014,110 @@ Shiki highlighting and KaTeX (inline + display integral) verified
 correct in both themes. No observation was safety-flagged. The
 throwaway profile was discarded and the seeded instance closed;
 the real app and its store were not touched.
+
+---
+
+## Addendum — DeepSeek Harness pass (2026-11-30, PRs #55–#61)
+
+Duckets' direction (2026-11-30 23:25 ET): "look at deepseek harness
+github and use that to help make it more like that but keep it based
+on grok-local". The study is `docs/DEEPSEEK-HARNESS-STUDY.md`
+(PR #55, merge `509969b`): the repo is **deepseek-ai/deepseek-harness**
+(the official DeepSeek Harness, `dsh` — an agent runtime whose
+desktop app is an Electron shell around its web client, the same
+product shape as this app). Twenty patterns were mapped; the
+borrowed ones are presentation patterns only. grok-local remains
+the engine throughout — ACP transport, `~/.grok-local`, SystemOne/D1,
+LM Studio, offline-first. Nothing was vendored, no engine was
+swapped, no DeepSeek API dependency exists.
+
+**Borrowed and shipped.**
+
+- **P1/P2/P3/P4 — the transcript reading model** (PR #56, merge
+  `83807f6`). Adjacent thought/tool/phase entries fold into process
+  groups whose headers are generated activity summaries: ACP tool
+  kinds classify into DSH-style categories with running/closed verb
+  forms ("Reading files" → "Read files"; "Running commands ·
+  pnpm test" live), ranked top-three in the closed title, counts
+  counting calls (including the existing ×N aggregation). Replies,
+  plans, usage and errors stand alone. Finished turns close with a
+  "Completed in 1m 23s" / "Failed after …" footer; failed turns
+  never fold. A live "Working · Ns" tail indicator runs under the
+  streaming turn. A Work details setting (Standard/Detailed,
+  persisted as `ui.workDetails`) controls default fold state.
+  `summarizeToolUpdate` also reads `rawInput` now, so live detail
+  lines name the actual command/path.
+- **P5 — publication cadence** (PR #61, merge `66aa26e`; replaces
+  #57, which GitHub auto-closed when its stacked base branch was
+  deleted by the #56 merge — same commits, rebased onto main).
+  Streaming chunks (text/thought/phase/plan/tool-update) publish
+  through a `requestAnimationFrame` coalescer — one transcript state
+  write per frame instead of one per chunk. Structural updates stay
+  immediate: usage and errors bypass the buffer; the end handler,
+  the send error path and `persistRun` flush first, so a saved
+  thread can never miss its final chunks.
+- **P8 — context pressure meter** (PR #58, merge `50d0c24`). The
+  inspector shows the last provider-reported prompt size (latest
+  usage event's input tokens) over the selected model's context
+  window, captioned "· last prompt". Absent when either number is
+  unknown — a measurement, never an estimate. Danger color at 85%+.
+- **P7 (presentation half) + P16** (PR #59, merge `50706ab`). The
+  permission card names the tool call it decides — "Allow Read
+  file — src/App.tsx?" — from the `toolCall` payload the request
+  already carried. The composer gained the double-Escape stop: two
+  Esc presses within 500 ms cancel the run; one never does.
+- **P10 — reading reminders** (PR #60, merge `9398178`). A session
+  is unread when its `updatedAt` passes the watermark the user last
+  acknowledged and it is not the open session; watermarks persist
+  as `ui.readMarks`; the first run seeds everything read so history
+  never opens as a wall of dots.
+
+Desktop unit tests 398 → 428 across the pass (grouping, coalescer,
+pressure, double-Escape, read-state all covered); `typecheck:react`
+clean; CI green on macOS + Windows for every PR.
+
+**Deliberately not borrowed.** P9 compaction checkpoints (no GBD
+data source yet — nothing in the ACP v1 stream marks one; a watch
+item, not a build). P11's archive half (pin shipped earlier; archive
+needs a main-process store decision). P12 Trajectory (the Runs event
+tail covers the audit use). P13 open-beside (only a slice applies;
+deferred). P14 plan-mode review, P15 structured questions, P17
+steering semantics — engine-level: grok-local's ACP is v1-only (see
+`docs/ACP-V2-READINESS.md`), so these are recorded as not applicable
+rather than faked. P18–P20 (plugin architecture, host-generated
+titles, subagent conversations as tabs) — out of scope or engine
+territory; P20 leaves a named gap: main receives
+`GrokAcpSubagentEvent` but the React renderer does not surface
+subagents yet. The unread failure tint from P10 was not faked:
+summaries carry no last-turn outcome, so there is nothing honest to
+tint with. Follow-up: record run outcome on the stored thread at
+save time, then tint.
+
+**Vision verification (session cc-16, installed build from
+`9398178`).** `install:mac` relaunched the real app, and the
+computer-use layer binds that instance, so verification ran on the
+real app with its stored conversations — the seeded-profile
+instance could not be bound while the real one runs, and its
+profile was discarded unused. No live run was started: Tess Prime
+Splash was loaded but GENERATING for Duckets' own grok-local
+session, and a competing desktop run is exactly the collision that
+cancelled his model load earlier in the evening. Verdicts, dark
+theme: the Work details control is present in the Agents toolbar
+with both options (switching to Detailed could not be completed
+through background input — the native popup enumerates both
+options but would not commit a selection; the setting's store
+round-trip is the same proven mechanism as theme mode, and the
+fold defaults are unit-tested — partial verdict); a stored turn's
+reasoning folds into a "› Analysis completed" process group,
+expands on click to reveal the thought rows inside the group body,
+and the reply reads clean beneath it — PASS; the sessions list
+shows no unread dots after the first-run seed — PASS. Not
+exercised: tool-category titles ("Read files and ran commands"),
+the turn footer, the live tail indicator and the context meter —
+the stored threads predate ACP tool/usage payloads, and the live
+path was deliberately not run (above). Those four rest on their
+unit tests until a session can be driven while no user run is
+live. Light theme was not re-shot: the session was cut short when
+input started being held for the user's own typing; the DSH CSS
+uses theme variables exclusively (no hard-coded colors), and the
+underlying redesign was verified in light in the UX pass.
