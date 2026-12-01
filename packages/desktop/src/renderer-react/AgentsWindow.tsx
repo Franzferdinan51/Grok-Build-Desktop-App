@@ -20,7 +20,7 @@ import { Card } from "@astryxdesign/core/Card"
 import { Button } from "@astryxdesign/core/Button"
 import { Send, Square } from "lucide-react"
 import { notify, useShell } from "./store"
-import { needsRichRendering } from "./rich-content"
+import { needsRichRendering, RICH_SANITIZE_OPTIONS } from "./rich-content"
 import { buildThreadFromLive } from "./thread-persist"
 import { activeWorkspaceProject } from "./project-select"
 import { applyMention, filterMentionFiles, findMentionQuery, type MentionQuery } from "./composer-mentions"
@@ -68,9 +68,7 @@ function Markdown({ source }: { source: string }) {
       .then((html) => {
         if (live)
           setRichHtml(
-            DOMPurify.sanitize(html, {
-              USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true },
-            }),
+            DOMPurify.sanitize(html, RICH_SANITIZE_OPTIONS),
           )
       })
       .catch(() => {

@@ -230,3 +230,20 @@ export function escapeHtml(text: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
 }
+
+/**
+ * DOMPurify options for the rich-rendered transcript HTML.
+ *
+ * `foreignObject` MUST be allow-listed explicitly: DOMPurify's SVG
+ * profile does not include it, and Mermaid renders its node/edge
+ * labels as HTML inside <foreignObject> elements. Without this, every
+ * diagram label is silently stripped and diagrams render as empty
+ * boxes and arrows (root-caused 2026-11-30 via CDP DOM inspection:
+ * raw Mermaid output carried 6 foreignObject labels, the sanitized
+ * DOM carried 0). DOMPurify still sanitizes the HTML nested inside
+ * the foreignObject, so scripts/handlers in label text stay stripped.
+ */
+export const RICH_SANITIZE_OPTIONS = {
+  USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true },
+  ADD_TAGS: ["foreignObject"],
+}
