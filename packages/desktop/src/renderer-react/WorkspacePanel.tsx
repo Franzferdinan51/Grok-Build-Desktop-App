@@ -66,6 +66,8 @@ export function useWorkspaceRoot(): string {
 export function WorkspacePanel() {
   const root = useWorkspaceRoot()
   const [entries, setEntries] = useState<Awaited<ReturnType<typeof window.api.workspace.tree>>>([])
+  const [loadedRoot, setLoadedRoot] = useState<string | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [git, setGit] = useState<Map<string, string>>(new Map())
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [activeFile, setActiveFile] = useState<string | null>(null)
@@ -78,13 +80,26 @@ export function WorkspacePanel() {
     if (!ws) return
     try {
       const [tree, changes] = await Promise.all([window.api.workspace.tree(ws), window.api.workspace.gitChanges(ws)])
+      if (rootRef.current !== ws) return
       setEntries(tree)
       setGit(new Map(changes.map((c) => [c.path, c.status])))
+      setLoadFailed(false)
+      setLoadedRoot(ws)
     } catch (e) {
+      if (rootRef.current === ws) {
+        setLoadFailed(true)
+        setLoadedRoot(ws)
+      }
       notify({ kind: "error", title: "Workspace load failed", body: e instanceof Error ? e.message : String(e) })
     }
   }, [])
 
+  useEffect(() => {
+    setEntries([])
+    setGit(new Map())
+    setActiveFile(null)
+    setLoadFailed(false)
+  }, [root])
   useEffect(() => { if (root) void refresh() }, [root, refresh, refreshSeq])
   useEffect(() => {
     if (!root) return
@@ -112,7 +127,11 @@ export function WorkspacePanel() {
           <button className="icon-btn" title="Refresh tree" aria-label="Refresh tree" onClick={() => void refresh()}><RefreshCw size={14} /></button>
         </div>
         <div className="ide-tree-scroll">
-          {tree.length === 0 ? <Text type="supporting">No files found in this workspace (the folder may have been moved or deleted).</Text> : tree.map((node) => (
+          {loadedRoot !== root ? (
+            <Text type="supporting">Loading files…</Text>
+          ) : tree.length === 0 && loadFailed ? (
+            <Text type="supporting">Couldn’t load this workspace (the folder may have been moved or deleted).</Text>
+          ) : tree.length === 0 ? <Text type="supporting">No files found in this workspace (the folder may have been moved or deleted).</Text> : tree.map((node) => (
             <TreeRow key={node.path} node={node} depth={0} expanded={expanded} toggle={toggle} git={git} active={activeFile} onOpen={setActiveFile} />
           ))}
         </div>
