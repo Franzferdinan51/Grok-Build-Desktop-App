@@ -24,5 +24,6 @@ test("conversationSummary keeps metadata while dropping transcript payloads", ()
     updatedAt: 2,
     sessionId: "session-1",
     messageCount: 2,
+    preview: "world",
   })
 })
