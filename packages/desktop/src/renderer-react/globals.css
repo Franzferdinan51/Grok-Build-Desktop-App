@@ -246,6 +246,8 @@
     .shell { grid-template-columns: auto 1fr; grid-template-areas: "nav main" "nav status"; }
     .shell-nav-open .shell-nav {
       position: fixed; left: 0; top: 0; bottom: 0; z-index: 60;
+      width: 232px;
+      background: var(--color-background-body, #0d0f14);
       box-shadow: 8px 0 24px rgba(0, 0, 0, 0.35);
     }
   }
