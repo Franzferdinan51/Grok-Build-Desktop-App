@@ -9,8 +9,38 @@ import react from "@vitejs/plugin-react"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { dirname, join, resolve } from "node:path"
-import { mkdirSync, rmSync, existsSync, cpSync, readFileSync, writeFileSync, renameSync } from "node:fs"
+import { mkdirSync, rmSync, existsSync, cpSync, readFileSync, writeFileSync, renameSync, lstatSync, readdirSync, readlinkSync, realpathSync } from "node:fs"
 import { resolveRuntimePackageDir } from "./resolve-runtime-dep.mjs"
+
+/**
+ * Fail loudly if any symlink inside the assembled bundle points outside it.
+ * Node's cpSync canonicalizes symlink targets to absolute paths unless
+ * `verbatimSymlinks: true` is passed — and because node_modules/electron is
+ * itself a pnpm symlink, the framework symlinks (Versions/Current, the
+ * framework binary, Resources) ended up pointing into the checkout's .pnpm
+ * store. The installed app then loaded its framework from a different bundle
+ * than its main executable, and every Electron Helper died at startup in
+ * electron::fuses::IsLoadBrowserProcessSpecificV8SnapshotEnabled()
+ * (EXC_BREAKPOINT, 2026-11-30). The bundle must be self-contained.
+ */
+function assertNoEscapingSymlinks(bundleRoot) {
+  const bad = []
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir)) {
+      const p = join(dir, entry)
+      const st = lstatSync(p)
+      if (st.isSymbolicLink()) {
+        const resolved = realpathSync(p)
+        if (resolved !== bundleRoot && !resolved.startsWith(bundleRoot + "/")) bad.push(`${p} -> ${readlinkSync(p)}`)
+      } else if (st.isDirectory()) walk(p)
+    }
+  }
+  walk(bundleRoot)
+  if (bad.length) {
+    throw new Error(`Assembled app has symlinks escaping the bundle (cpSync needs verbatimSymlinks):\n${bad.join("\n")}`)
+  }
+}
+
 
 const require = createRequire(join(resolve(dirname(fileURLToPath(import.meta.url)), ".."), "package.json"))
 const { build: esbuild } = require(require.resolve("esbuild", { paths: [dirname(require.resolve("vite"))] }))
@@ -133,7 +163,7 @@ if (!electronApp) {
 const builtApp = join(installDir, appName)
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 console.log(`Assembling unsigned ${appName} from Electron ${pkg.version}…`)
-cpSync(electronApp, builtApp, { recursive: true })
+cpSync(electronApp, builtApp, { recursive: true, verbatimSymlinks: true })
 renameSync(join(builtApp, "Contents/MacOS/Electron"), join(builtApp, "Contents/MacOS/Grok Build Desktop"))
 
 const appDir = join(builtApp, "Contents/Resources/app")
@@ -181,17 +211,19 @@ buddy(`Set :CFBundleShortVersionString ${pkg.version}`)
 buddy(`Set :CFBundleVersion ${pkg.version}`)
 buddy("Set :LSApplicationCategoryType public.app-category.developer-tools")
 
+assertNoEscapingSymlinks(builtApp)
+
 const applications = "/Applications/Grok Build Desktop.app"
 console.log(`Installing to ${applications}`)
 rmSync(applications, { recursive: true, force: true })
-cpSync(builtApp, applications, { recursive: true })
+cpSync(builtApp, applications, { recursive: true, verbatimSymlinks: true })
 spawnSync("xattr", ["-cr", applications], { stdio: "inherit" })
 
 const distApp = join(root, "dist/mac-arm64", appName)
 if (existsSync(dirname(distApp))) {
   console.log(`Replacing ${distApp}`)
   rmSync(distApp, { recursive: true, force: true })
-  cpSync(builtApp, distApp, { recursive: true })
+  cpSync(builtApp, distApp, { recursive: true, verbatimSymlinks: true })
   spawnSync("xattr", ["-cr", distApp], { stdio: "inherit" })
 }
 
