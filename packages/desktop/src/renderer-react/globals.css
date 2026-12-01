@@ -190,6 +190,8 @@
   .review-actions { display: flex; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--color-background-muted, #2a2f3d); align-items: center; flex-wrap: wrap; }
   .terminal-host { height: 100%; display: flex; flex-direction: column; min-height: 0; }
   .terminal-xterm { flex: 1; min-height: 0; padding: 6px; }
+  .terminal-xterm-inner { height: 100%; }
+  .terminal-tab-exited { font-style: italic; }
   .log-details { opacity: 0.85; }
   .md pre { overflow-x: auto; }
   /* Phase 8 rich transcript rendering (shiki / KaTeX / Mermaid). */
