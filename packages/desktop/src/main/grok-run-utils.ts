@@ -1,6 +1,7 @@
 import type { GrokRunRecord } from "./store"
 
 export function reconcileInterruptedRuns(runs: GrokRunRecord[], finishedAt = Date.now()): GrokRunRecord[] {
+  if (!Array.isArray(runs)) return []
   return runs.map((record) => record.status === "running" ? {
     ...record,
     status: "interrupted",

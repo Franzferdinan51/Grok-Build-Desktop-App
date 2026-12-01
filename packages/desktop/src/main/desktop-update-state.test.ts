@@ -11,6 +11,13 @@ async function loadStateModule(): Promise<StateModule> {
   return import("./desktop-update-state.ts")
 }
 
+test("update feed is configured only when app-update.yml exists", async () => {
+  const state = await loadStateModule()
+  assert.equal(state.UPDATE_FEED_FILENAME, "app-update.yml")
+  assert.equal(state.updateFeedConfigured(true), true)
+  assert.equal(state.updateFeedConfigured(false), false)
+})
+
 test("desktop update state moves from checking through available, download, and ready", async () => {
   const state = await loadStateModule()
   const initial = state.initialDesktopUpdateState("0.2.37")

@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto"
 import { getStore, type GrokRunJournalEvent, type GrokRunRecord } from "./store"
+import { storeArray } from "./store-defaults"
 import { classifyBackendError } from "./backend-error"
 import { reconcileInterruptedRuns } from "./grok-run-utils"
 
@@ -30,7 +31,7 @@ export function recoverInterruptedGrokRuns(): void {
 }
 
 export function listGrokRuns(): GrokRunRecord[] {
-  return getStore().get("runs")
+  return storeArray(getStore().get("runs"))
 }
 
 export function startGrokRun(input: { cwd: string; prompt: string; model?: string; threadId?: string; advisorCount?: number }, id: string = randomUUID()): GrokRunRecord {

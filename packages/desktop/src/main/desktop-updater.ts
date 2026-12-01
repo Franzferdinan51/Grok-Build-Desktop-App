@@ -1,4 +1,6 @@
 import { app } from "electron"
+import { existsSync } from "fs"
+import { join } from "path"
 import electronUpdater, { type AppUpdater, type ProgressInfo, type UpdateInfo } from "electron-updater"
 import {
   downloadProgressState,
@@ -7,8 +9,10 @@ import {
   updateCheckingState,
   updateErrorState,
   updateNotAvailableState,
+  updateFeedConfigured,
   updateReadyState,
   updateUnsupportedState,
+  UPDATE_FEED_FILENAME,
   type DesktopUpdateState,
 } from "./desktop-update-state"
 
@@ -24,6 +28,7 @@ export type DesktopUpdaterOptions = {
   updater?: AppUpdater
   now?: () => number
   isPackaged?: () => boolean
+  feedFileExists?: () => boolean
   currentVersion?: () => string
   autoCheckDelayMs?: number
 }
@@ -64,6 +69,7 @@ export class DesktopUpdater {
   private readonly emitState: (state: DesktopUpdateState) => void
   private readonly log: (level: "info" | "warn" | "error", message: string) => void
   private readonly autoCheckDelayMs: number
+  private readonly feedFileExists: () => boolean
   private snapshot: DesktopUpdateState
   private checkPromise: Promise<DesktopUpdateState> | null = null
   private downloadPromise: Promise<DesktopUpdateState> | null = null
@@ -80,6 +86,7 @@ export class DesktopUpdater {
     this.emitState = options.emit
     this.log = options.log || (() => undefined)
     this.autoCheckDelayMs = options.autoCheckDelayMs ?? DEFAULT_AUTO_CHECK_DELAY_MS
+    this.feedFileExists = options.feedFileExists || (() => existsSync(join(process.resourcesPath || "", UPDATE_FEED_FILENAME)))
     this.snapshot = initialDesktopUpdateState(this.currentVersion())
   }
 
@@ -93,6 +100,12 @@ export class DesktopUpdater {
 
     if (!this.isPackaged()) {
       this.setState(updateUnsupportedState(this.snapshot, "Desktop updates are available in installed builds."))
+      return
+    }
+
+    if (!updateFeedConfigured(this.feedFileExists())) {
+      this.setState(updateUnsupportedState(this.snapshot, "Updates are not configured in this build (no update feed file)."))
+      this.log("info", "Desktop updater: no app-update.yml in this build; update checks disabled.")
       return
     }
 
@@ -146,6 +159,7 @@ export class DesktopUpdater {
   async check(options: CheckOptions = {}): Promise<DesktopUpdateState> {
     if (!this.started) this.start()
     if (!this.isPackaged()) return this.state()
+    if (!updateFeedConfigured(this.feedFileExists())) return this.state()
     if (this.checkPromise) return this.checkPromise
 
     const manual = options.manual === true
