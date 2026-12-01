@@ -472,3 +472,22 @@ Launched the Phase-6-tip React build and drove it: Agents (empty state now centr
   flipping now would silently demote them. Flip after Phase 9 parity
   closure, or ship React-default together with an in-app deep link that
   opens the classic UI on those two surfaces.
+- Phase 9 parity item 5 — SystemOne pin write path (2026-11-30): the
+  Runtime/D1 panel's Pins card is no longer read-only. New main-process
+  writer (src/main/systemone-config.ts) persists thinking /
+  model_selection in ~/.grok-local/config.toml [systemone] via IPC
+  systemone:set-pins + preload window.api.systemone.setPins. Vocabularies
+  are grok-local's own (thinking: off|low|medium|high|xhigh|ultra|auto;
+  model_selection: pinned|auto — defaults unchanged: auto / pinned).
+  The writer is surgical (only the two value tokens change; comments,
+  other sections, key order and formatting are byte-preserved), inserts a
+  missing key/section, writes atomically (temp + rename) and re-reads to
+  confirm. Effect timing: grok-local reads [systemone] via
+  SystemOneConfig::load() at run/session start, so changes take effect on
+  the next grok-local run/session — the shim never reads these pins and
+  nothing here calls it, restarts anything, or loads/unloads a model;
+  setting model_selection=auto is a config write only. The tailnet WebUI
+  gateway stays read-only (its setPins rejects as desktop-only). 13 new
+  unit tests cover round-trip byte preservation, insertion, missing
+  section, invalid-value rejection and idempotence; a live round-trip
+  (auto → high → auto) restored the real config byte-identically.

@@ -231,7 +231,11 @@ export function installGatewayApi(): void {
       respondPermission: (requestId: string, response: { outcome: "selected"; optionId: string } | { outcome: "cancelled" }) =>
         client.respondPermission(requestId, response),
     },
-    systemone: { status: () => client.request("systemone") },
+    systemone: {
+      status: () => client.request("systemone"),
+      // The gateway protocol is read-only; pin writes are desktop-only.
+      setPins: () => Promise.reject(new Error(UNAVAILABLE)),
+    },
     localStudio: { status: () => client.request("lmstudio") },
     conversations: {
       summaries: () => client.request("sessions"),
