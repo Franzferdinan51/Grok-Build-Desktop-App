@@ -18,15 +18,16 @@ import { Heading } from "@astryxdesign/core/Heading"
 import { Text } from "@astryxdesign/core/Text"
 import { Card } from "@astryxdesign/core/Card"
 import { Button } from "@astryxdesign/core/Button"
-import { CheckCircle2, Circle, CircleDot, Copy, PanelRight, Send, Square, X } from "lucide-react"
+import { CheckCircle2, ChevronDown, ChevronRight, Circle, CircleDot, Copy, PanelRight, Send, Square, X } from "lucide-react"
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList"
 import { StatusDot } from "@astryxdesign/core/StatusDot"
 import { TextInput } from "@astryxdesign/core/TextInput"
-import { notify, useShell } from "./store"
+import { notify, useShell, type WorkDetails } from "./store"
 import { needsRichRendering, RICH_SANITIZE_OPTIONS } from "./rich-content"
 import { cleanSessionTitle, firstLinePreview, formatUsage, parsePlanEntries, parseUsage, summarizeToolUpdate } from "./transcript-events"
 import { middleTruncate, relativeTime } from "./status-format"
 import { buildThreadFromLive } from "./thread-persist"
+import { groupTranscript, groupClosedTitle, groupRunningTitle, formatTurnDuration } from "./transcript-groups"
 import { activeWorkspaceProject } from "./project-select"
 import { applyMention, filterMentionFiles, findMentionQuery, type MentionQuery } from "./composer-mentions"
 
@@ -41,7 +42,7 @@ type LogEntry = {
   /** Consecutive identical tool calls aggregate into one counted row. */
   repeat?: number
 }
-type LiveMsg = { role: "user" | "assistant"; logs: LogEntry[]; id?: string; createdAt?: number }
+type LiveMsg = { role: "user" | "assistant"; logs: LogEntry[]; id?: string; createdAt?: number; durationMs?: number }
 
 /** Resolved dark mode (shell theme + OS preference), same pattern as EditorTabs. */
 function useResolvedDark(): boolean {
@@ -180,6 +181,66 @@ function LogCard({ log }: { log: LogEntry }) {
   return <Text type="supporting">{log.content}</Text>
 }
 
+/**
+ * AssistantBody — DSH reading model (study patterns P1/P2): the
+ * turn's reasoning + tool calls fold into process groups with
+ * generated activity summaries; replies, plans, usage and errors
+ * stand alone; a finished turn closes with a footer line. Failed
+ * turns never fold (P2).
+ */
+function AssistantBody({ msg, msgKey, live, workDetails, groupOpen, onToggleGroup }: {
+  msg: LiveMsg
+  msgKey: string
+  live: boolean
+  workDetails: WorkDetails
+  groupOpen: Record<string, boolean>
+  onToggleGroup: (key: string, open: boolean) => void
+}) {
+  const segments = groupTranscript(msg.logs, live)
+  const failed = msg.logs.some((l) => l.kind === "error")
+  let usageDuration: number | undefined
+  for (const l of msg.logs) {
+    if (l.kind !== "usage") continue
+    const u = parseUsage(l.content)
+    if (u?.durationMs) { usageDuration = u.durationMs; break }
+  }
+  const duration = msg.durationMs ?? usageDuration
+  const lastGroupIndex = segments.reduce((acc, s, i) => (s.type === "group" ? i : acc), -1)
+  return (
+    <>
+      {segments.map((seg, i) => {
+        if (seg.type !== "group") return <LogCard key={i} log={seg.log} />
+        const key = `${msgKey}:g${i}`
+        const open = groupOpen[key] ?? (live
+          ? i === lastGroupIndex || workDetails === "detailed"
+          : failed || seg.failed || workDetails === "detailed")
+        const title = seg.closed ? groupClosedTitle(seg) : groupRunningTitle(seg)
+        return (
+          <div key={i} className="process-group">
+            <button type="button" className="process-group-header" aria-expanded={open} onClick={() => onToggleGroup(key, !open)}>
+              {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              <span className="process-group-title">{title}</span>
+              {!seg.closed ? <span className="process-live-dot" aria-hidden="true" /> : null}
+            </button>
+            {open ? (
+              <div className="process-group-body">
+                {seg.logs.map((l, j) => <LogCard key={j} log={l} />)}
+              </div>
+            ) : null}
+          </div>
+        )
+      })}
+      {!live && (failed || duration !== undefined) ? (
+        <Text type="supporting" className="turn-footer">
+          {failed
+            ? duration !== undefined ? `Failed after ${formatTurnDuration(duration)}` : "Failed"
+            : `Completed in ${formatTurnDuration(duration ?? 0)}`}
+        </Text>
+      ) : null}
+    </>
+  )
+}
+
 export function AgentsWindow() {
   const [summaries, setSummaries] = useState<Summary[]>([])
   const [thread, setThread] = useState<Thread | null>(null)
@@ -195,6 +256,13 @@ export function AgentsWindow() {
   const [usage, setUsage] = useState<string>("")
   const [sessionQuery, setSessionQuery] = useState("")
   const [inspectorOpen, setInspectorOpen] = useState(true)
+  const workDetails = useShell((s) => s.workDetails)
+  const setWorkDetails = useShell((s) => s.setWorkDetails)
+  const [groupOpen, setGroupOpen] = useState<Record<string, boolean>>({})
+  const toggleGroup = useCallback((key: string, open: boolean) => {
+    setGroupOpen((prev) => ({ ...prev, [key]: open }))
+  }, [])
+  const [nowTick, setNowTick] = useState(() => Date.now())
   const [workspace, setWorkspace] = useState<string>("")
   const [mention, setMention] = useState<(MentionQuery & { files: string[]; index: number }) | null>(null)
   const [attachments, setAttachments] = useState<{ name: string; dataUrl: string }[]>([])
@@ -208,6 +276,7 @@ export function AgentsWindow() {
   const runningRef = useRef(false)
   const queueRef = useRef<string[]>([])
   const scrollRef = useRef<HTMLDivElement>(null)
+  const runStartRef = useRef(0)
 
   const setLiveBoth = (msgs: LiveMsg[]) => { liveRef.current = msgs; setLive(msgs) }
   const setQueueBoth = (q: string[]) => { queueRef.current = q; setQueue(q) }
@@ -233,6 +302,14 @@ export function AgentsWindow() {
     const active = activeWorkspaceProject(shellProjects, shellActiveId)
     if (active) setWorkspace(active.path)
   }, [shellProjects, shellActiveId])
+
+  // One-second ticker driving the live tail indicator's elapsed
+  // clock (P4); only runs while a run is live.
+  useEffect(() => {
+    if (!running) return
+    const t = window.setInterval(() => setNowTick(Date.now()), 1000)
+    return () => window.clearInterval(t)
+  }, [running])
 
   // Feed the status bar's live run indicator (UX-1 store field).
   useEffect(() => {
@@ -302,6 +379,7 @@ export function AgentsWindow() {
     }
     runningRef.current = true
     setRunning(true)
+    runStartRef.current = Date.now()
     setLiveBoth([...liveRef.current, { role: "user", logs: [{ kind: "text", content: prompt }] }, { role: "assistant", logs: [] }])
     try {
       await window.api.backend.run({ prompt, cwd: workspace, threadId: threadRef.current?.id, model: model || undefined, transport: "acp" })
@@ -331,6 +409,11 @@ export function AgentsWindow() {
         if (event.sessionId) { sessionRef.current = event.sessionId; setSessionId(event.sessionId) }
         runningRef.current = false
         setRunning(false)
+        if (runStartRef.current > 0) {
+          const dur = Date.now() - runStartRef.current
+          runStartRef.current = 0
+          setLiveBoth(liveRef.current.map((m, i, arr) => (i === arr.length - 1 && m.role === "assistant" && m.durationMs === undefined ? { ...m, durationMs: dur } : m)))
+        }
         void refreshSummaries()
         const next = queueRef.current[0]
         if (next) {
@@ -488,17 +571,26 @@ export function AgentsWindow() {
       <section className="agents-main">
         <div className="agents-toolbar">
           <Text weight="semibold">{thread ? cleanSessionTitle(thread.title) : "New session"}</Text>
-          <button
-            className="icon-btn"
-            aria-label="Toggle context panel (Cmd+.)"
-            title="Context panel (Cmd+.)"
-            onClick={() => setInspectorOpen((o) => !o)}
-          >
-            <PanelRight size={16} />
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <label className="work-details-label">
+              <Text type="supporting">Work details</Text>
+              <select className="composer-select" aria-label="Work details" value={workDetails} onChange={(e) => setWorkDetails(e.target.value as WorkDetails)}>
+                <option value="standard">Standard</option>
+                <option value="detailed">Detailed</option>
+              </select>
+            </label>
+            <button
+              className="icon-btn"
+              aria-label="Toggle context panel (Cmd+.)"
+              title="Context panel (Cmd+.)"
+              onClick={() => setInspectorOpen((o) => !o)}
+            >
+              <PanelRight size={16} />
+            </button>
+          </div>
         </div>
         <div className="agents-scroll" ref={scrollRef}>
-          <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+          <div style={{ height: virtualizer.getTotalSize() + (running ? 30 : 0), position: "relative" }}>
             {virtualizer.getVirtualItems().map((vi) => {
               const msg = transcript[vi.index]
               return (
@@ -507,13 +599,30 @@ export function AgentsWindow() {
                   <Text weight="semibold">{msg.role === "user" ? "You" : "Agent"}</Text>
                   <div className={msg.role === "user" ? "msg-body msg-user" : "msg-body"}>
                     <VStack gap={2}>
-                      {msg.logs.map((log, i) => <LogCard key={i} log={log} />)}
+                      {msg.role === "assistant" ? (
+                        <AssistantBody
+                          msg={msg}
+                          msgKey={msg.id ?? `m${vi.index}`}
+                          live={running && vi.index === transcript.length - 1}
+                          workDetails={workDetails}
+                          groupOpen={groupOpen}
+                          onToggleGroup={toggleGroup}
+                        />
+                      ) : (
+                        msg.logs.map((log, i) => <LogCard key={i} log={log} />)
+                      )}
                     </VStack>
                   </div>
                 </div>
               )
             })}
           </div>
+          {running && transcript.length > 0 ? (
+            <div className="turn-live" role="status" style={{ position: "absolute", top: virtualizer.getTotalSize(), left: 0, width: "100%", padding: "4px max(16px, calc(50% - 430px))", boxSizing: "border-box" }}>
+              <span className="turn-live-dot" aria-hidden="true" />
+              <span>Working · {formatTurnDuration(Math.max(0, nowTick - runStartRef.current))}</span>
+            </div>
+          ) : null}
           {transcript.length === 0 ? (
             <div className="agents-empty">
               <VStack gap={3}>

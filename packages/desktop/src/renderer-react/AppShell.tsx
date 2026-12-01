@@ -73,6 +73,9 @@ export function AppShell() {
     window.api.store.get<string>("ui.themeMode").then((m) => {
       if (m === "light" || m === "dark" || m === "system") setThemeMode(m)
     }).catch(() => {})
+    window.api.store.get<string>("ui.workDetails").then((m) => {
+      if (m === "standard" || m === "detailed") useShell.getState().setWorkDetails(m)
+    }).catch(() => {})
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 

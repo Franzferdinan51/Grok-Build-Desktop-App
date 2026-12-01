@@ -7,6 +7,8 @@ export type SectionId =
   | "memory" | "plans"
 
 export type ThemeMode = "system" | "light" | "dark"
+/** Transcript process-group density (DSH "Work details", P3). */
+export type WorkDetails = "standard" | "detailed"
 
 export type Toast = { id: number; kind: "success" | "error" | "info"; title: string; body?: string }
 
@@ -17,6 +19,8 @@ type ShellState = {
   setPaletteOpen: (open: boolean) => void
   themeMode: ThemeMode
   setThemeMode: (m: ThemeMode) => void
+  workDetails: WorkDetails
+  setWorkDetails: (mode: WorkDetails) => void
   toasts: Toast[]
   pushToast: (t: Omit<Toast, "id">) => void
   dismissToast: (id: number) => void
@@ -53,9 +57,14 @@ export const useShell = create<ShellState>((set, get) => ({
   paletteOpen: false,
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
   themeMode: "system",
+  workDetails: "standard",
   setThemeMode: (themeMode) => {
     set({ themeMode })
     void window.api.store.set("ui.themeMode", themeMode).catch(() => {})
+  },
+  setWorkDetails: (workDetails) => {
+    set({ workDetails })
+    void window.api.store.set("ui.workDetails", workDetails).catch(() => {})
   },
   toasts: [],
   pushToast: (t) => {
