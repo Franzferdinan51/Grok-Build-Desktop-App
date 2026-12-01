@@ -121,6 +121,23 @@ export function listAgentflowPlans(home: string = grokLocalHome()): AgentflowPla
   return plans.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_PLANS)
 }
 
+/**
+ * Read one plan's markdown body for the Plans detail view (UX
+ * redesign). The id is a directory name handed out by
+ * listAgentflowPlans; anything carrying a path separator is rejected
+ * so the read stays confined to the plans root. Bodies are capped —
+ * a plan is a document, not a data dump.
+ */
+export function readAgentflowPlanBody(id: string, home: string = grokLocalHome()): string | null {
+  if (!id || id.includes("/") || id.includes("\\") || id.includes("..")) return null
+  const planPath = join(home, "agentflow", "plans", id, "PLAN.md")
+  try {
+    return readFileSync(planPath, "utf8").slice(0, 64_000)
+  } catch {
+    return null
+  }
+}
+
 export function listBundled(home: string = grokLocalHome()): BundledEntry[] {
   const kinds: { dir: string; kind: BundledEntry["kind"] }[] = [
     { dir: "agents", kind: "agent" },

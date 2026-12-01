@@ -31,7 +31,7 @@ import { PtyService } from "./pty-service"
 import { WorkspaceWatcher } from "./workspace-watcher"
 import { execFile } from "child_process"
 import { promisify } from "util"
-import { dedupeHooks, grokMemorySummary, listAgentflowPlans, listBundled, parseInspectHooks, parseMcpList, parsePluginList } from "./parity-panels"
+import { dedupeHooks, grokMemorySummary, listAgentflowPlans, listBundled, parseInspectHooks, parseMcpList, parsePluginList, readAgentflowPlanBody } from "./parity-panels"
 
 type Deps = {
   backend: () => GrokBuildBackend
@@ -391,6 +391,7 @@ export function registerIpcHandlers(deps: Deps): void {
     }
   })
   ipcMain.handle("parity:plans", () => listAgentflowPlans())
+  ipcMain.handle("parity:plan-body", (_event, id: string) => readAgentflowPlanBody(id))
   ipcMain.handle("parity:grok-memory", () => grokMemorySummary())
 
   ipcMain.handle("store:get", (_event, key: string) => {

@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { mkdtempSync, mkdirSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { dedupeHooks, grokMemorySummary, listAgentflowPlans, listBundled, parseInspectHooks, parseMcpList, parsePluginList } from "./parity-panels.ts"
+import { dedupeHooks, grokMemorySummary, listAgentflowPlans, listBundled, parseInspectHooks, parseMcpList, parsePluginList, readAgentflowPlanBody } from "./parity-panels.ts"
 
 test("parseMcpList reads name, target and scope", () => {
   const rows = parseMcpList("  browseros: http://127.0.0.1:9003/mcp (project)\n  rea: /opt/bin/rea mcp\nnoise line\n")
@@ -53,4 +53,15 @@ test("listBundled + grokMemorySummary stay metadata-only", () => {
   assert.equal(summary.files.length, 1)
   assert.deepEqual(summary.headings, ["Global Memory", "Preferences"])
   assert.equal(JSON.stringify(summary).includes("secret body"), false)
+})
+
+test("readAgentflowPlanBody reads a plan body and rejects traversal", () => {
+  const home = mkdtempSync(join(tmpdir(), "parity-"))
+  const dir = join(home, "agentflow", "plans", "abc-123")
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, "PLAN.md"), "# Ship the thing\n\nsteps…\n")
+  assert.equal(readAgentflowPlanBody("abc-123", home), "# Ship the thing\n\nsteps…\n")
+  assert.equal(readAgentflowPlanBody("../abc-123", home), null)
+  assert.equal(readAgentflowPlanBody("a/b", home), null)
+  assert.equal(readAgentflowPlanBody("missing", home), null)
 })

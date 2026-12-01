@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { middleTruncate, relativeTime, shortVersion } from "./status-format.ts"
+import { cadenceLabel, middleTruncate, relativeTime, runStatusVariant, shortVersion, statusLabel } from "./status-format.ts"
 
 test("shortVersion strips hashes and the redundant product prefix", () => {
   assert.equal(
@@ -27,4 +27,28 @@ test("middleTruncate keeps short values and elides the middle of long ones", () 
   assert.ok(out.startsWith("/Users/du"))
   assert.ok(out.endsWith("/Scratch"))
   assert.ok(out.includes("…"))
+})
+
+test("runStatusVariant maps the shared taxonomy", () => {
+  assert.equal(runStatusVariant("failed"), "error")
+  assert.equal(runStatusVariant("completed"), "success")
+  assert.equal(runStatusVariant("running"), "info")
+  assert.equal(runStatusVariant("cancelled"), "warning")
+  assert.equal(runStatusVariant("queued"), "neutral")
+  assert.equal(runStatusVariant(undefined), "neutral")
+})
+
+test("statusLabel prettifies status words", () => {
+  assert.equal(statusLabel("in_progress"), "In progress")
+  assert.equal(statusLabel("failed"), "Failed")
+  assert.equal(statusLabel(""), "Unknown")
+})
+
+test("cadenceLabel names schedule repeats in words", () => {
+  assert.equal(cadenceLabel(0), "Runs once")
+  assert.equal(cadenceLabel(60), "Hourly")
+  assert.equal(cadenceLabel(1440), "Daily")
+  assert.equal(cadenceLabel(10080), "Weekly")
+  assert.equal(cadenceLabel(2880), "Every 2 days")
+  assert.equal(cadenceLabel(90), "Every 90 minutes")
 })
