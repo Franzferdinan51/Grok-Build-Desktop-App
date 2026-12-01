@@ -140,7 +140,7 @@ export type ElectronAPI = {
   systemone: { status: () => Promise<{ shimHealthy: boolean; shimUrl: string; decisionModel: string; fastModel: string; modelSelection: string; thinking: string; lastDecision: unknown }>; setPins: (patch: { thinking?: "off" | "low" | "medium" | "high" | "xhigh" | "ultra" | "auto"; modelSelection?: "pinned" | "auto" }) => Promise<{ thinking: string; modelSelection: string }> }
   hostControls: { browserStatus: () => Promise<HostControlResult>; browserOpen: (url: string) => Promise<HostControlResult>; desktopStatus: () => Promise<HostControlResult> }
   browserAgent: { status: () => Promise<BrowserAgentStatus>; nav: (url: string) => Promise<{ ok: boolean; url: string; title: string }>; snapshot: () => Promise<BrowserAgentSnapshot>; click: (selector: string) => Promise<{ ok: boolean; error?: string }>; type: (selector: string, text: string) => Promise<{ ok: boolean; error?: string }>; screenshot: () => Promise<{ ok: boolean; path: string; error?: string }>; saveScreenshot: (dataUrl: string) => Promise<string>; stop: () => Promise<void> }
-  parity: { extensions: () => Promise<ParityExtensions>; plans: () => Promise<ParityPlan[]>; grokMemory: () => Promise<ParityGrokMemory> }
+  parity: { extensions: () => Promise<ParityExtensions>; plans: () => Promise<ParityPlan[]>; planBody: (id: string) => Promise<string | null>; grokMemory: () => Promise<ParityGrokMemory> }
   store: { get: <T = unknown>(key: string) => Promise<T>; set: <T = unknown>(key: string, value: T) => Promise<void>; delete: (key: string) => Promise<void> }
   window: { minimize: () => void; maximize: () => void; close: () => void }
   app: {
@@ -228,7 +228,7 @@ const api: ElectronAPI = {
   systemone: { status: () => ipcRenderer.invoke("systemone:status"), setPins: (patch) => ipcRenderer.invoke("systemone:set-pins", patch) },
   hostControls: { browserStatus: () => ipcRenderer.invoke("host-controls:browser-status"), browserOpen: (url) => ipcRenderer.invoke("host-controls:browser-open", url), desktopStatus: () => ipcRenderer.invoke("host-controls:desktop-status") },
   browserAgent: { status: () => ipcRenderer.invoke("browser:status"), nav: (url) => ipcRenderer.invoke("browser:nav", url), snapshot: () => ipcRenderer.invoke("browser:snapshot"), click: (selector) => ipcRenderer.invoke("browser:click", selector), type: (selector, text) => ipcRenderer.invoke("browser:type", selector, text), screenshot: () => ipcRenderer.invoke("browser:screenshot"), saveScreenshot: (dataUrl) => ipcRenderer.invoke("browser:save-screenshot", dataUrl), stop: () => ipcRenderer.invoke("browser:stop") },
-  parity: { extensions: () => ipcRenderer.invoke("parity:extensions"), plans: () => ipcRenderer.invoke("parity:plans"), grokMemory: () => ipcRenderer.invoke("parity:grok-memory") },
+  parity: { extensions: () => ipcRenderer.invoke("parity:extensions"), plans: () => ipcRenderer.invoke("parity:plans"), planBody: (id) => ipcRenderer.invoke("parity:plan-body", id), grokMemory: () => ipcRenderer.invoke("parity:grok-memory") },
   store: { get: <T = unknown>(key: string) => ipcRenderer.invoke("store:get", key) as Promise<T>, set: <T = unknown>(key: string, value: T) => ipcRenderer.invoke("store:set", key, value), delete: (key) => ipcRenderer.invoke("store:delete", key) },
   window: { minimize: () => ipcRenderer.invoke("window:minimize"), maximize: () => ipcRenderer.invoke("window:maximize"), close: () => ipcRenderer.invoke("window:close") },
   app: {

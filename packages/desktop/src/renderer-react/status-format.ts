@@ -31,3 +31,47 @@ export function relativeTime(ts: number, now: number = Date.now()): string {
   if (day < 30) return `${day}d ago`
   return new Date(ts).toLocaleDateString()
 }
+
+/** Middle-truncate a long path or id for one-line display:
+ *  "/Users/…/desktop/Scratch" — keeps the head and tail, which are the
+ *  parts a user recognises. The full value belongs in a title tooltip
+ *  or behind a copy action. */
+export function middleTruncate(value: string, max = 42): string {
+  if (value.length <= max) return value
+  const keep = max - 1
+  const head = Math.ceil(keep / 2)
+  const tail = Math.floor(keep / 2)
+  return `${value.slice(0, head)}…${value.slice(value.length - tail)}`
+}
+
+/** The one status taxonomy (UX redesign): every status word the app
+ *  shows maps to the same Badge variant + plain label, so a failed run
+ *  and a failed schedule read identically everywhere. */
+export type StatusVariant = "success" | "error" | "warning" | "info" | "neutral"
+
+export function runStatusVariant(status: string | undefined | null): StatusVariant {
+  const v = (status ?? "").toLowerCase()
+  if (v === "failed" || v === "error" || v === "failure") return "error"
+  if (v === "completed" || v === "complete" || v === "success" || v === "succeeded" || v === "ok") return "success"
+  if (v === "running" || v === "in_progress" || v === "in-progress" || v === "active") return "info"
+  if (v === "cancelled" || v === "canceled" || v === "stopped" || v === "skipped") return "warning"
+  return "neutral"
+}
+
+export function statusLabel(status: string | undefined | null): string {
+  const v = (status ?? "").trim().replace(/_/g, " ")
+  if (!v) return "Unknown"
+  return v.charAt(0).toUpperCase() + v.slice(1)
+}
+
+/** Schedule cadence in words, for rows and the form's preset select. */
+export function cadenceLabel(repeatMinutes: number | undefined | null): string {
+  const m = repeatMinutes ?? 0
+  if (m <= 0) return "Runs once"
+  if (m === 60) return "Hourly"
+  if (m === 1440) return "Daily"
+  if (m === 10080) return "Weekly"
+  if (m % 1440 === 0) return `Every ${m / 1440} days`
+  if (m % 60 === 0) return `Every ${m / 60} hours`
+  return `Every ${m} minutes`
+}

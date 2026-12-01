@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { VStack } from "@astryxdesign/core/VStack"
 import { HStack } from "@astryxdesign/core/HStack"
 import { Heading } from "@astryxdesign/core/Heading"
@@ -10,6 +10,15 @@ import { TextInput } from "@astryxdesign/core/TextInput"
 import { TextArea } from "@astryxdesign/core/TextArea"
 import { NumberInput } from "@astryxdesign/core/NumberInput"
 import { Switch } from "@astryxdesign/core/Switch"
+import { Badge } from "@astryxdesign/core/Badge"
+import { EmptyState } from "@astryxdesign/core/EmptyState"
+import { Spinner } from "@astryxdesign/core/Spinner"
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList"
+import { marked } from "marked"
+import DOMPurify from "dompurify"
+import { PanelHeader, PANEL_PADDING } from "./PanelHeader"
+import { cadenceLabel, relativeTime, runStatusVariant, statusLabel } from "./status-format"
+import { activeWorkspaceProject } from "./project-select"
 import { formatSeen, rendererTokenAfterSubmit, telegramPhaseLabel } from "./telegram"
 import { SECTIONS } from "./sections"
 import { notify, useShell, type SectionId, type ThemeMode } from "./store"
@@ -85,76 +94,143 @@ function cleanRunTitle(prompt: string): string {
   return (cut || firstLine).slice(0, 90)
 }
 
+type RunRecord = Awaited<ReturnType<typeof window.api.grokRuns.list>>[number]
+
+const RUN_FILTERS = [
+  { id: "all", label: "All" },
+  { id: "failed", label: "Failed" },
+  { id: "completed", label: "Completed" },
+  { id: "running", label: "Running" },
+] as const
+
 export function RunsPanel() {
-  const [runs, setRuns] = useState<Awaited<ReturnType<typeof window.api.grokRuns.list>> | null>(null)
+  const [runs, setRuns] = useState<RunRecord[] | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  useEffect(() => {
-    let live = true
-    window.api.grokRuns.list().then((v) => { if (live) setRuns(v) }).catch(() => { if (live) setRuns([]) })
-    return () => { live = false }
+  const [query, setQuery] = useState("")
+  const [filter, setFilter] = useState<(typeof RUN_FILTERS)[number]["id"]>("all")
+  const reload = useCallback(async () => {
+    try { setRuns(await window.api.grokRuns.list()) } catch { setRuns([]) }
   }, [])
-  const selected = runs?.find((r) => r.id === selectedId) ?? null
-  const fmtDuration = (r: NonNullable<typeof runs>[number]) => {
+  useEffect(() => { void reload() }, [reload])
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return (runs ?? []).filter((r) => {
+      if (filter === "failed" && runStatusVariant(r.status) !== "error") return false
+      if (filter === "completed" && runStatusVariant(r.status) !== "success") return false
+      if (filter === "running" && runStatusVariant(r.status) !== "info") return false
+      if (q && !`${cleanRunTitle(r.prompt)} ${r.model ?? ""}`.toLowerCase().includes(q)) return false
+      return true
+    })
+  }, [runs, query, filter])
+  const selected = visible.find((r) => r.id === selectedId) ?? runs?.find((r) => r.id === selectedId) ?? null
+  const fmtDuration = (r: RunRecord) => {
     if (typeof r.latencyMs === "number") return `${(r.latencyMs / 1000).toFixed(1)}s`
     if (r.finishedAt) return `${((r.finishedAt - r.startedAt) / 1000).toFixed(1)}s`
     return "—"
   }
   return (
-    <VStack gap={3} padding={6}>
-      <Heading level={1}>Runs</Heading>
-      <Text type="supporting">Click a run for its full record from the runs store.</Text>
-      {runs === null ? <Text>Loading…</Text> : runs.length === 0 ? <Text type="supporting">No runs yet.</Text> :
-        runs.slice(0, 20).map((r) => (
-          <Card key={r.id} padding={3}>
-            <Button label={`${r.status} — ${cleanRunTitle(r.prompt)}`} variant={selectedId === r.id ? "primary" : "secondary"} onClick={() => setSelectedId(selectedId === r.id ? null : r.id)} />
-            <Text type="supporting">{r.model ?? ""} · {new Date(r.startedAt).toLocaleString()}</Text>
-          </Card>
+    <VStack gap={3} padding={PANEL_PADDING}>
+      <PanelHeader
+        title="Runs"
+        description="Every agent run on this machine, newest first."
+        actions={<Button label="Refresh" icon={<RefreshCw size={14} />} onClick={() => void reload()} />}
+      />
+      <HStack gap={2} align="center">
+        <TextInput type="search" label="Search runs" value={query} onChange={setQuery} />
+        {RUN_FILTERS.map((f) => (
+          <Button key={f.id} label={f.label} size="sm" variant={filter === f.id ? "primary" : "secondary"} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)} />
         ))}
-      {selected ? (
-        <Card padding={4}>
-          <VStack gap={2}>
-            <Heading level={2}>Run detail</Heading>
-            {routeRow("Status", selected.status)}
-            {routeRow("Model", selected.model ?? "—")}
-            {routeRow("Started", new Date(selected.startedAt).toLocaleString())}
-            {routeRow("Finished", selected.finishedAt ? new Date(selected.finishedAt).toLocaleString() : "—")}
-            {routeRow("Duration", fmtDuration(selected))}
-            {routeRow("Tokens in / out", `${selected.tokensIn ?? "—"} / ${selected.tokensOut ?? "—"}`)}
-            {typeof selected.costUsd === "number" ? routeRow("Cost", `$${selected.costUsd.toFixed(4)}`) : null}
-            {routeRow("Workspace", selected.cwd)}
-            {selected.grokSessionId ? routeRow("grok session", selected.grokSessionId) : null}
-            {selected.threadId ? routeRow("Thread", selected.threadId) : null}
-            {typeof selected.advisorCount === "number" ? routeRow("MoA advisors", `${selected.advisorCount} (${selected.advisorFailures ?? 0} failed)`) : null}
-            {selected.error ? routeRow("Error", `${selected.errorClass ? `[${selected.errorClass}] ` : ""}${selected.error}`) : null}
-            <Heading level={3}>Full prompt</Heading>
-            <Text>{selected.prompt}</Text>
-            {selected.eventTail?.length ? (
-              <>
-                <Heading level={3}>Event tail (recovered)</Heading>
-                {selected.eventTail.slice(-8).map((e, i) => (
-                  <Text key={i} type="supporting">{e.type}{e.phase ? ` · ${e.phase}` : ""}{(e.data ?? e.message) ? ` — ${(e.data ?? e.message)!.slice(0, 160)}` : ""}</Text>
-                ))}
-              </>
-            ) : null}
-          </VStack>
-        </Card>
-      ) : null}
+      </HStack>
+      {runs === null ? (
+        <HStack gap={2} align="center"><Spinner size="sm" /><Text type="supporting">Loading runs…</Text></HStack>
+      ) : runs.length === 0 ? (
+        <EmptyState title="No runs yet" description="Runs appear here after the agent finishes a task in the Agents view." />
+      ) : visible.length === 0 ? (
+        <Text type="supporting">No runs match this filter.</Text>
+      ) : (
+        <div className="runs-layout">
+          <div className="runs-list">
+            {visible.slice(0, 60).map((r) => (
+              <button key={r.id} className={`run-row${selectedId === r.id ? " run-row-active" : ""}`} onClick={() => setSelectedId(r.id)}>
+                <HStack gap={2} align="center">
+                  <Badge variant={runStatusVariant(r.status)} label={statusLabel(r.status)} />
+                  <span className="row-title">{cleanRunTitle(r.prompt)}</span>
+                </HStack>
+                <span className="row-meta">{relativeTime(r.startedAt)} · {r.model ?? "default model"} · {fmtDuration(r)}</span>
+              </button>
+            ))}
+          </div>
+          {selected ? (
+            <Card padding={4}>
+              <VStack gap={3}>
+                <Heading level={2}>{cleanRunTitle(selected.prompt)}</Heading>
+                <MetadataList>
+                  <MetadataListItem label="Status"><Badge variant={runStatusVariant(selected.status)} label={statusLabel(selected.status)} /></MetadataListItem>
+                  <MetadataListItem label="Model">{selected.model ?? "—"}</MetadataListItem>
+                  <MetadataListItem label="Started">{new Date(selected.startedAt).toLocaleString()}</MetadataListItem>
+                  <MetadataListItem label="Duration">{fmtDuration(selected)}</MetadataListItem>
+                  <MetadataListItem label="Tokens in / out">{`${selected.tokensIn ?? "—"} / ${selected.tokensOut ?? "—"}`}</MetadataListItem>
+                  {typeof selected.costUsd === "number" ? <MetadataListItem label="Cost">{`$${selected.costUsd.toFixed(4)}`}</MetadataListItem> : null}
+                  <MetadataListItem label="Workspace">{selected.cwd}</MetadataListItem>
+                  {typeof selected.advisorCount === "number" ? <MetadataListItem label="Advisors">{`${selected.advisorCount} (${selected.advisorFailures ?? 0} failed)`}</MetadataListItem> : null}
+                  {selected.error ? <MetadataListItem label="Error">{`${selected.errorClass ? `[${selected.errorClass}] ` : ""}${selected.error}`}</MetadataListItem> : null}
+                </MetadataList>
+                <details className="log-details">
+                  <summary>Full prompt</summary>
+                  <Text>{selected.prompt}</Text>
+                </details>
+                {selected.eventTail?.length ? (
+                  <details className="log-details">
+                    <summary>Last events</summary>
+                    <VStack gap={1}>
+                      {selected.eventTail.slice(-8).map((e, i) => (
+                        <Text key={i} type="supporting">{e.type}{e.phase ? ` · ${e.phase}` : ""}{(e.data ?? e.message) ? ` — ${(e.data ?? e.message)!.slice(0, 160)}` : ""}</Text>
+                      ))}
+                    </VStack>
+                  </details>
+                ) : null}
+              </VStack>
+            </Card>
+          ) : (
+            <Text type="supporting">Select a run to see its details.</Text>
+          )}
+        </div>
+      )}
     </VStack>
   )
 }
 
-export function SkillsPanel() {
+export function SkillsPanel({ query = "" }: { query?: string }) {
   const skills = useList(() => window.api.skills.list())
-  if (skills === null) return <Text>Loading…</Text>
-  if (skills.length === 0) return <Text type="supporting">No skills found.</Text>
+  const [selectedPath, setSelectedPath] = useState<string | null>(null)
+  if (skills === null) {
+    return <HStack gap={2} align="center"><Spinner size="sm" /><Text type="supporting">Loading skills…</Text></HStack>
+  }
+  const q = query.trim().toLowerCase()
+  const visible = q ? skills.filter((sk) => `${sk.name} ${sk.description}`.toLowerCase().includes(q)) : skills
+  const selected = visible.find((sk) => sk.path === selectedPath) ?? null
   return (
-    <VStack gap={3}>
-      {skills.map((sk) => (
-        <Card key={sk.path} padding={3}>
-          <Text weight="semibold">{sk.name}</Text>{" "}
-          <Text type="supporting">{sk.scope} · {sk.description}</Text>
-        </Card>
+    <VStack gap={2}>
+      {skills.length === 0 ? (
+        <Text type="supporting">No skills found.</Text>
+      ) : visible.length === 0 ? (
+        <Text type="supporting">No skills match your search.</Text>
+      ) : visible.map((sk) => (
+        <button key={sk.path} className={`ext-row${selectedPath === sk.path ? " ext-row-active" : ""}`} onClick={() => setSelectedPath(selectedPath === sk.path ? null : sk.path)}>
+          <Text weight="semibold">{sk.name}</Text>
+          <span className="row-desc">{sk.description}</span>
+          <Badge variant="neutral" label={sk.scope} />
+        </button>
       ))}
+      {selected ? (
+        <Card padding={4}>
+          <VStack gap={2}>
+            <Heading level={3}>{selected.name}</Heading>
+            <Text>{selected.description}</Text>
+            <Text type="supporting">{selected.path}</Text>
+          </VStack>
+        </Card>
+      ) : null}
     </VStack>
   )
 }
@@ -170,17 +246,16 @@ const EXT_TABS: { id: ExtTab; label: string }[] = [
 ]
 
 /**
- * Extensions hub (Phase 4, item 2). One section, tabbed. Every tab is
- * READ-ONLY: MCP/plugin rows come from `grok-local mcp list` /
- * `plugin list`, hooks from `inspect --json`, personas/agents from the
- * bundled listings under ~/.grok-local/bundled — all via the parity
- * IPC in main. There are no enable/disable or install actions because
- * the CLI surfaces used here are list-only; management stays in the
- * TUI / CLI, and the copy says so.
+ * Extensions hub (UX redesign): one section, six tabs, searchable
+ * compact rows with a click-for-detail card. The listings are
+ * read-only (the underlying grok-local surfaces are list-only), and
+ * the copy says where management lives instead of narrating IPC.
  */
 export function ExtensionsPanel() {
   const [tab, setTab] = useState<ExtTab>("skills")
   const [ext, setExt] = useState<Awaited<ReturnType<typeof window.api.parity.extensions>> | null>(null)
+  const [query, setQuery] = useState("")
+  const [detail, setDetail] = useState<{ title: string; meta?: string; body?: string } | null>(null)
   const workflows = useList(() => window.api.backend.workflows())
 
   useEffect(() => {
@@ -192,84 +267,104 @@ export function ExtensionsPanel() {
 
   const personas = ext?.bundled.filter((b) => b.kind !== "workflow") ?? []
   const bundledWorkflows = ext?.bundled.filter((b) => b.kind === "workflow") ?? []
+  const q = query.trim().toLowerCase()
+  const matches = (text: string) => !q || text.toLowerCase().includes(q)
+  const pick = (d: { title: string; meta?: string; body?: string }) =>
+    setDetail((cur) => (cur?.title === d.title && cur?.meta === d.meta ? null : d))
+  const loadingRow = (
+    <HStack gap={2} align="center"><Spinner size="sm" /><Text type="supporting">Loading…</Text></HStack>
+  )
 
   return (
-    <VStack gap={4} padding={6}>
-      <Heading level={1}>Extensions</Heading>
+    <VStack gap={4} padding={PANEL_PADDING}>
+      <PanelHeader title="Extensions" description="Skills, servers and add-ons the agent can use." />
       <HStack gap={1} role="tablist" aria-label="Extensions">
         {EXT_TABS.map((t) => (
-          <Button key={t.id} label={t.label} variant={tab === t.id ? "primary" : "secondary"} aria-pressed={tab === t.id} onClick={() => setTab(t.id)} />
+          <Button key={t.id} label={t.label} variant={tab === t.id ? "primary" : "secondary"} aria-pressed={tab === t.id} onClick={() => { setTab(t.id); setDetail(null) }} />
         ))}
       </HStack>
-      {tab === "skills" ? <SkillsPanel /> : null}
+      <TextInput type="search" label="Search extensions" value={query} onChange={setQuery} />
+      {tab === "skills" ? <SkillsPanel query={query} /> : null}
       {tab === "mcp" ? (
-        <VStack gap={3}>
-          <Text type="supporting">From `grok-local mcp list` (read-only). Enable/disable and auth are managed in the TUI (`/mcps`) or config — no write actions here.</Text>
-          {ext === null ? <Text>Loading…</Text> : ext.errors.mcp ? <Text>Probe failed — {ext.errors.mcp}</Text> : ext.mcp.length === 0 ? <Text type="supporting">No MCP servers listed.</Text> :
-            ext.mcp.map((m) => (
-              <Card key={m.name} padding={3}>
-                <Text weight="semibold">{m.name}</Text>{" "}
-                <Text type="supporting">{m.scope ?? "—"} · {m.target}</Text>
-              </Card>
+        <VStack gap={2}>
+          <Text type="supporting">Model Context Protocol servers the agent can call. Add or remove servers in grok-local's own settings.</Text>
+          {ext === null ? loadingRow : ext.errors.mcp ? <Text>Couldn't load servers — {ext.errors.mcp}</Text> : ext.mcp.filter((m) => matches(`${m.name} ${m.target}`)).length === 0 ? <Text type="supporting">No MCP servers match.</Text> :
+            ext.mcp.filter((m) => matches(`${m.name} ${m.target}`)).map((m) => (
+              <button key={m.name} className="ext-row" onClick={() => pick({ title: m.name, meta: m.target, body: m.scope ? `Scope: ${m.scope}` : undefined })}>
+                <Text weight="semibold">{m.name}</Text>
+                <span className="row-desc">{m.target}</span>
+                {m.scope ? <Badge variant="neutral" label={m.scope} /> : null}
+              </button>
             ))}
         </VStack>
       ) : null}
       {tab === "hooks" ? (
-        <VStack gap={3}>
-          <Text type="supporting">From `grok-local inspect --json` (read-only, deduplicated by event + target).</Text>
-          {ext === null ? <Text>Loading…</Text> : ext.errors.hooks ? <Text>Probe failed — {ext.errors.hooks}</Text> : ext.hooks.length === 0 ? <Text type="supporting">No hooks reported.</Text> :
-            ext.hooks.map((h, i) => (
-              <Card key={`${h.event}-${h.target}-${i}`} padding={3}>
-                <Text weight="semibold">{h.event}</Text>{" "}
-                <Text type="supporting">{h.hookType} · {h.status} · {h.target}</Text>
-              </Card>
+        <VStack gap={2}>
+          <Text type="supporting">Automatic actions that run when agent events happen.</Text>
+          {ext === null ? loadingRow : ext.errors.hooks ? <Text>Couldn't load hooks — {ext.errors.hooks}</Text> : ext.hooks.filter((h) => matches(`${h.event} ${h.target}`)).length === 0 ? <Text type="supporting">No hooks match.</Text> :
+            ext.hooks.filter((h) => matches(`${h.event} ${h.target}`)).map((h, i) => (
+              <button key={`${h.event}-${h.target}-${i}`} className="ext-row" onClick={() => pick({ title: h.event, meta: h.target, body: `${h.hookType} · ${h.status}` })}>
+                <Text weight="semibold">{h.event}</Text>
+                <span className="row-desc">{h.target}</span>
+                <Badge variant="neutral" label={h.status} />
+              </button>
             ))}
         </VStack>
       ) : null}
       {tab === "plugins" ? (
-        <VStack gap={3}>
-          <Text type="supporting">From `grok-local plugin list` (read-only). Install/remove stays in the CLI.</Text>
-          {ext === null ? <Text>Loading…</Text> : ext.errors.plugins ? <Text>Probe failed — {ext.errors.plugins}</Text> : ext.plugins.length === 0 ? <Text type="supporting">No plugins listed.</Text> :
-            ext.plugins.map((pl) => (
-              <Card key={pl.id} padding={3}>
-                <Text weight="semibold">{pl.name}</Text>{" "}
-                <Text type="supporting">{pl.id} · {pl.source}</Text>
-              </Card>
+        <VStack gap={2}>
+          <Text type="supporting">Plugins installed for grok-local. Install or remove plugins in grok-local's own settings.</Text>
+          {ext === null ? loadingRow : ext.errors.plugins ? <Text>Couldn't load plugins — {ext.errors.plugins}</Text> : ext.plugins.filter((pl) => matches(`${pl.name} ${pl.source}`)).length === 0 ? <Text type="supporting">No plugins match.</Text> :
+            ext.plugins.filter((pl) => matches(`${pl.name} ${pl.source}`)).map((pl) => (
+              <button key={pl.id} className="ext-row" onClick={() => pick({ title: pl.name, meta: pl.id, body: pl.source || undefined })}>
+                <Text weight="semibold">{pl.name}</Text>
+                <span className="row-desc">{pl.source}</span>
+              </button>
             ))}
         </VStack>
       ) : null}
       {tab === "personas" ? (
-        <VStack gap={3}>
-          <Text type="supporting">Bundled agents, personas and roles shipped with grok-local (~/.grok-local/bundled). Read-only listing of what the TUI offers; custom personas are managed in the TUI.</Text>
-          {ext === null ? <Text>Loading…</Text> : personas.length === 0 ? <Text type="supporting">No bundled personas found.</Text> :
-            personas.map((b) => (
-              <Card key={`${b.kind}-${b.name}`} padding={3}>
-                <Text weight="semibold">{b.name}</Text>{" "}
-                <Text type="supporting">{b.kind}</Text>
-              </Card>
+        <VStack gap={2}>
+          <Text type="supporting">Built-in agents and personas that ship with grok-local.</Text>
+          {ext === null ? loadingRow : personas.filter((b) => matches(b.name)).length === 0 ? <Text type="supporting">No personas match.</Text> :
+            personas.filter((b) => matches(b.name)).map((b) => (
+              <button key={`${b.kind}-${b.name}`} className="ext-row" onClick={() => pick({ title: b.name, body: `Built-in ${b.kind} shipped with grok-local.` })}>
+                <Text weight="semibold">{b.name}</Text>
+                <Badge variant="neutral" label={b.kind} />
+              </button>
             ))}
         </VStack>
       ) : null}
       {tab === "workflows" ? (
-        <VStack gap={3}>
-          <Text type="supporting">Discovered .rhai workflows (project + user) via the existing workflows IPC, plus the workflows bundled with grok-local. Launching stays a composer action (`/workflow &lt;name&gt;`).</Text>
-          {workflows === null ? <Text>Loading…</Text> : workflows.length === 0 && bundledWorkflows.length === 0 ? <Text type="supporting">No workflows found.</Text> : (
+        <VStack gap={2}>
+          <Text type="supporting">Reusable scripted workflows. Start one from the Agents composer with /workflow followed by its name.</Text>
+          {workflows === null ? loadingRow : (workflows.filter((w) => matches(`${w.name} ${w.description}`)).length === 0 && bundledWorkflows.filter((b) => matches(b.name)).length === 0) ? <Text type="supporting">No workflows match.</Text> : (
             <>
-              {workflows?.map((w) => (
-                <Card key={w.path} padding={3}>
-                  <Text weight="semibold">{w.name}</Text>{" "}
-                  <Text type="supporting">{w.scope} · {w.description}</Text>
-                </Card>
+              {workflows.filter((w) => matches(`${w.name} ${w.description}`)).map((w) => (
+                <button key={w.path} className="ext-row" onClick={() => pick({ title: w.name, meta: w.path, body: w.description || undefined })}>
+                  <Text weight="semibold">{w.name}</Text>
+                  <span className="row-desc">{w.description}</span>
+                  <Badge variant="neutral" label={w.scope} />
+                </button>
               ))}
-              {bundledWorkflows.map((b) => (
-                <Card key={`bundled-${b.name}`} padding={3}>
-                  <Text weight="semibold">{b.name}</Text>{" "}
-                  <Text type="supporting">bundled</Text>
-                </Card>
+              {bundledWorkflows.filter((b) => matches(b.name)).map((b) => (
+                <button key={`bundled-${b.name}`} className="ext-row" onClick={() => pick({ title: b.name, body: "Workflow bundled with grok-local." })}>
+                  <Text weight="semibold">{b.name}</Text>
+                  <Badge variant="neutral" label="bundled" />
+                </button>
               ))}
             </>
           )}
         </VStack>
+      ) : null}
+      {detail ? (
+        <Card padding={4}>
+          <VStack gap={2}>
+            <Heading level={3}>{detail.title}</Heading>
+            {detail.meta ? <Text type="supporting">{detail.meta}</Text> : null}
+            {detail.body ? <Text>{detail.body}</Text> : null}
+          </VStack>
+        </Card>
       ) : null}
     </VStack>
   )
@@ -284,17 +379,33 @@ function toLocalInputValue(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+type CadencePreset = "once" | "hourly" | "daily" | "weekly" | "custom"
+const CADENCE_MINUTES: Record<Exclude<CadencePreset, "custom">, number> = { once: 0, hourly: 60, daily: 1440, weekly: 10080 }
+
+function presetForMinutes(m: number): CadencePreset {
+  if (m === 0) return "once"
+  if (m === 60) return "hourly"
+  if (m === 1440) return "daily"
+  if (m === 10080) return "weekly"
+  return "custom"
+}
+
 export function ScheduledPanel() {
   const [tasks, setTasks] = useState<ScheduleTask[] | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [name, setName] = useState("")
   const [prompt, setPrompt] = useState("")
   const [cwd, setCwd] = useState("")
   const [model, setModel] = useState("")
   const [when, setWhen] = useState("")
-  const [repeatMinutes, setRepeatMinutes] = useState(0)
+  const [preset, setPreset] = useState<CadencePreset>("once")
+  const [customMinutes, setCustomMinutes] = useState(30)
   const [enabled, setEnabled] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const projects = useShell((st) => st.projects)
+  const activeProjectId = useShell((st) => st.activeProjectId)
   const reload = useCallback(async () => {
     try { setTasks(await window.api.schedules.list()) } catch { setTasks([]) }
   }, [])
@@ -308,68 +419,150 @@ export function ScheduledPanel() {
       await window.api.schedules.toggle(id, nextEnabled)
       await reload()
     } catch (e) {
-      notify({ kind: "error", title: "Toggle failed", body: e instanceof Error ? e.message : String(e) })
+      notify({ kind: "error", title: "Couldn't change the schedule", body: e instanceof Error ? e.message : String(e) })
     }
   }
+  const resetForm = () => {
+    setName("")
+    setPrompt("")
+    setModel("")
+    setWhen("")
+    setPreset("once")
+    setCustomMinutes(30)
+    setEnabled(true)
+    setError(null)
+  }
+  const startCreate = () => {
+    resetForm()
+    setEditingId(null)
+    setCwd(activeWorkspaceProject(projects, activeProjectId)?.path ?? "")
+    setCreating(true)
+  }
   const startEdit = (t: ScheduleTask) => {
+    setCreating(false)
     setEditingId(t.id)
     setName(t.name)
     setPrompt(t.prompt)
     setCwd(t.cwd)
     setModel(t.model ?? "")
     setWhen(toLocalInputValue(t.runAt))
-    setRepeatMinutes(t.repeatMinutes ?? 0)
+    setPreset(presetForMinutes(t.repeatMinutes ?? 0))
+    setCustomMinutes(t.repeatMinutes && t.repeatMinutes > 0 ? t.repeatMinutes : 30)
     setEnabled(t.enabled)
     setError(null)
   }
+  const minutes = preset === "custom" ? customMinutes : CADENCE_MINUTES[preset]
   const canSave = Boolean(name.trim() && prompt.trim() && cwd.trim() && when)
-  const saveEdit = async () => {
-    if (!editingId || !canSave) return
+  const save = async () => {
+    if (!canSave) return
     const runAt = new Date(when).getTime()
-    if (!Number.isFinite(runAt)) { setError("A valid run time is required"); return }
+    if (!Number.isFinite(runAt)) { setError("Pick a valid date and time."); return }
     try {
-      await window.api.schedules.update(editingId, { name, prompt, cwd, model, runAt, repeatMinutes, enabled })
-      setEditingId(null)
+      if (creating) {
+        const created = await window.api.schedules.add({ name, prompt, cwd, model: model || undefined, runAt, repeatMinutes: minutes })
+        if (!enabled) await window.api.schedules.toggle(created.id, false)
+        setCreating(false)
+      } else if (editingId) {
+        await window.api.schedules.update(editingId, { name, prompt, cwd, model, runAt, repeatMinutes: minutes, enabled })
+        setEditingId(null)
+      }
       setError(null)
       await reload()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
   }
+  const runNow = async (t: ScheduleTask) => {
+    try {
+      await window.api.schedules.runNow(t.id)
+      notify({ kind: "info", title: "Schedule started", body: `"${t.name}" is running now.` })
+      await reload()
+    } catch (e) {
+      notify({ kind: "error", title: "Couldn't start the schedule", body: e instanceof Error ? e.message : String(e) })
+    }
+  }
+  const remove = async (t: ScheduleTask) => {
+    try {
+      await window.api.schedules.remove(t.id)
+      setConfirmDeleteId(null)
+      await reload()
+    } catch (e) {
+      notify({ kind: "error", title: "Couldn't delete the schedule", body: e instanceof Error ? e.message : String(e) })
+    }
+  }
+  const formOpen = creating || editingId !== null
   return (
-    <VStack gap={3} padding={6}>
-      <Heading level={1}>Scheduled</Heading>
-      <Text type="supporting">Enable/disable, run-now state and edits all go through the schedules IPC. Editing patches the stored schedule in place — its id and run history are kept.</Text>
-      {tasks === null ? <Text>Loading…</Text> : tasks.length === 0 ? <Text type="supporting">No scheduled tasks.</Text> :
+    <VStack gap={3} padding={PANEL_PADDING}>
+      <PanelHeader
+        title="Scheduled"
+        description="Prompts that run on their own — once, hourly, daily or weekly."
+        actions={<Button label="New schedule" variant="primary" isDisabled={formOpen} onClick={startCreate} />}
+      />
+      {formOpen ? (
+        <Card padding={4}>
+          <VStack gap={2}>
+            <Heading level={2}>{creating ? "New schedule" : "Edit schedule"}</Heading>
+            <TextInput label="Name" value={name} onChange={setName} />
+            <TextArea label="Prompt" value={prompt} onChange={setPrompt} />
+            <TextInput label="Workspace" value={cwd} onChange={setCwd} />
+            <TextInput label="Model (blank = default)" value={model} onChange={setModel} />
+            <Text type="supporting">First run</Text>
+            <input className="composer-input" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
+            <Text type="supporting">Repeat</Text>
+            <select className="composer-select" aria-label="Repeat" value={preset} onChange={(e) => setPreset(e.target.value as CadencePreset)}>
+              <option value="once">Does not repeat</option>
+              <option value="hourly">Hourly</option>
+              <option value="daily">Daily</option>
+              <option value="weekly">Weekly</option>
+              <option value="custom">Custom interval…</option>
+            </select>
+            {preset === "custom" ? <NumberInput label="Repeat every (minutes)" value={customMinutes} onChange={setCustomMinutes} /> : null}
+            <Switch label="Enabled" value={enabled} onChange={setEnabled} />
+            {error ? <Text type="supporting">{error}</Text> : null}
+            <HStack gap={2}>
+              <Button label={creating ? "Create schedule" : "Save changes"} variant="primary" isDisabled={!canSave} onClick={() => void save()} />
+              <Button label="Cancel" variant="secondary" onClick={() => { setCreating(false); setEditingId(null); setError(null) }} />
+            </HStack>
+          </VStack>
+        </Card>
+      ) : null}
+      {tasks === null ? (
+        <HStack gap={2} align="center"><Spinner size="sm" /><Text type="supporting">Loading schedules…</Text></HStack>
+      ) : tasks.length === 0 && !formOpen ? (
+        <EmptyState
+          title="No scheduled tasks"
+          description="Schedule a prompt to run later — a morning summary, a nightly check, anything you'd otherwise have to remember."
+          actions={<Button label="New schedule" variant="primary" onClick={startCreate} />}
+        />
+      ) : (
         tasks.map((t) => (
           <Card key={t.id} padding={3}>
-            {editingId === t.id ? (
-              <VStack gap={2}>
-                <Heading level={2}>Edit schedule</Heading>
-                <TextInput label="Name" value={name} onChange={setName} />
-                <TextArea label="Prompt" value={prompt} onChange={setPrompt} />
-                <TextInput label="Workspace" value={cwd} onChange={setCwd} />
-                <TextInput label="Model (blank = default)" value={model} onChange={setModel} />
-                <Text type="supporting">When</Text>
-                <input className="composer-input" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
-                <NumberInput label="Repeat minutes (0 = once)" value={repeatMinutes} onChange={setRepeatMinutes} />
-                <Switch label="Enabled" value={enabled} onChange={setEnabled} />
-                {error ? <Text type="supporting">{error}</Text> : null}
-                <HStack gap={2}>
-                  <Button label="Save changes" variant="primary" isDisabled={!canSave} onClick={() => void saveEdit()} />
-                  <Button label="Cancel" variant="secondary" onClick={() => { setEditingId(null); setError(null) }} />
-                </HStack>
-              </VStack>
-            ) : (
+            <VStack gap={2}>
               <HStack gap={2} align="center">
                 <Text weight="semibold">{t.name}</Text>
-                <Text type="supporting">{t.enabled ? "enabled" : "disabled"} · next {new Date(t.nextRunAt).toLocaleString()}{t.running ? " · running" : ""}{t.lastStatus ? ` · last ${t.lastStatus}` : ""}</Text>
-                <Button label="Edit" variant="secondary" onClick={() => startEdit(t)} />
-                <Button label={t.enabled ? "Disable" : "Enable"} variant="secondary" onClick={() => void toggle(t.id, !t.enabled)} />
+                {t.running ? <Badge variant="info" label="Running" /> : null}
+                {t.lastStatus ? <Badge variant={runStatusVariant(t.lastStatus)} label={`Last: ${statusLabel(t.lastStatus)}`} /> : null}
               </HStack>
-            )}
+              <Text type="supporting">
+                {cadenceLabel(t.repeatMinutes)} · next {relativeTime(t.nextRunAt)} ({new Date(t.nextRunAt).toLocaleString()})
+              </Text>
+              <HStack gap={2} align="center">
+                <Switch label="Enabled" value={t.enabled} onChange={(v) => void toggle(t.id, v)} />
+                <Button label="Edit" variant="secondary" onClick={() => startEdit(t)} />
+                <Button label="Run now" variant="secondary" onClick={() => void runNow(t)} />
+                {confirmDeleteId === t.id ? (
+                  <>
+                    <Button label="Confirm delete" variant="destructive" onClick={() => void remove(t)} />
+                    <Button label="Keep" variant="secondary" onClick={() => setConfirmDeleteId(null)} />
+                  </>
+                ) : (
+                  <Button label="Delete" variant="secondary" onClick={() => setConfirmDeleteId(t.id)} />
+                )}
+              </HStack>
+            </VStack>
           </Card>
-        ))}
+        ))
+      )}
     </VStack>
   )
 }
@@ -872,40 +1065,48 @@ export function MemoryPanel() {
   useEffect(() => { void refresh() }, [refresh])
 
   return (
-    <VStack gap={4} padding={6}>
-      <HStack gap={3} align="center">
-        <Heading level={1}>Memory</Heading>
-        <Button label="Refresh" icon={<RefreshCw size={14} />} onClick={() => void refresh()} />
-      </HStack>
+    <VStack gap={4} padding={PANEL_PADDING}>
+      <PanelHeader
+        title="Memory"
+        description="What the agent remembers between sessions."
+        actions={<Button label="Refresh" icon={<RefreshCw size={14} />} onClick={() => void refresh()} />}
+      />
       <Card padding={4}>
         <VStack gap={2}>
-          <Heading level={2}>grok-local memory (~/.grok-local/memory)</Heading>
-          {grokMem === null ? <Text>Loading…</Text> : grokMem.files.length === 0 ? <Text type="supporting">No memory files found.</Text> : (
+          <Heading level={2}>What grok-local remembers</Heading>
+          <Text type="supporting">Notes the agent keeps as files on this Mac (~/.grok-local/memory). These are the memories the agent itself reads at the start of a session.</Text>
+          {grokMem === null ? (
+            <HStack gap={2} align="center"><Spinner size="sm" /><Text type="supporting">Loading memory files…</Text></HStack>
+          ) : grokMem.files.length === 0 ? <Text type="supporting">No memory files found.</Text> : (
             <>
               {grokMem.files.map((f) => (
                 <HStack key={f.name} gap={2}>
                   <Text weight="semibold">{f.name}</Text>
-                  <Text type="supporting">{f.size} bytes · {new Date(f.updatedAt).toLocaleString()}</Text>
+                  <Text type="supporting">{f.size} bytes · {relativeTime(f.updatedAt)}</Text>
                 </HStack>
               ))}
               {grokMem.headings.length ? <Text type="supporting">MEMORY.md sections: {grokMem.headings.join(" · ")}</Text> : null}
-              <Text type="supporting">memory-v2 entries on disk: {grokMem.memoryV2Entries}. File bodies are never read by this panel. Clearing memory stays a CLI-confirmed action (`grok-local memory clear`) — not offered here.</Text>
+              <Text type="supporting">{grokMem.memoryV2Entries} structured memory entries on disk. This panel lists names and sizes only — open a file in Workspace to read or edit it.</Text>
             </>
           )}
         </VStack>
       </Card>
       <Card padding={4}>
         <VStack gap={2}>
-          <Heading level={2}>Desktop long-term memory (DuckBot RAG)</Heading>
-          {duckError ? <Text>Health probe failed — {duckError}</Text> : duck === null ? <Text>Probing…</Text> : (
+          <Heading level={2}>Desktop long-term memory</Heading>
+          <Text type="supporting">The desktop app's own recall store, separate from grok-local's files above — this is the store the app searches when it needs to recall something.</Text>
+          {duckError ? <Text>Couldn't check the memory store — {duckError}</Text> : duck === null ? (
+            <HStack gap={2} align="center"><Spinner size="sm" /><Text type="supporting">Checking the memory store…</Text></HStack>
+          ) : (
             <>
-              {routeRow("Enabled", duck.enabled ? "yes" : "no")}
-              {routeRow("Available", duck.available ? "yes" : "no")}
-              {routeRow("Embeddings", `${duck.embeddingProvider}${duck.embeddingModel ? ` · ${duck.embeddingModel}` : ""}`)}
-              {duck.repository ? routeRow("Repository", duck.repository) : null}
-              {duck.stats ? routeRow("Chunks / entities", `${duck.stats.vector_chunks ?? "—"} / ${duck.stats.graph_entities ?? "—"}`) : null}
-              {duck.error ? routeRow("Error", duck.error) : null}
-              <Text type="supporting">This is the desktop app's own recall store, separate from grok-local's memory files above. Status only — no browse/edit here.</Text>
+              <MetadataList>
+                <MetadataListItem label="Enabled">{duck.enabled ? "Yes" : "No"}</MetadataListItem>
+                <MetadataListItem label="Available">{duck.available ? "Yes" : "No"}</MetadataListItem>
+                <MetadataListItem label="Embeddings">{`${duck.embeddingProvider}${duck.embeddingModel ? ` · ${duck.embeddingModel}` : ""}`}</MetadataListItem>
+                {duck.repository ? <MetadataListItem label="Repository">{duck.repository}</MetadataListItem> : null}
+                {duck.stats ? <MetadataListItem label="Chunks / entities">{`${duck.stats.vector_chunks ?? "—"} / ${duck.stats.graph_entities ?? "—"}`}</MetadataListItem> : null}
+                {duck.error ? <MetadataListItem label="Error">{duck.error}</MetadataListItem> : null}
+              </MetadataList>
             </>
           )}
         </VStack>
@@ -915,29 +1116,86 @@ export function MemoryPanel() {
 }
 
 /**
- * Plans panel (Phase 4, item 3). Read-only listing of agentflow plans
- * (~/.grok-local/agentflow/plans/<id>/PLAN.md) via parity IPC: title
- * (first heading) + modified date. Per-session plan.md files are read
- * through the existing backend:session-plan IPC in the Agents context
- * inspector, which needs a cwd + session id — this panel does not fake
- * a merged view.
+ * Plans panel (UX redesign): agentflow plans from
+ * ~/.grok-local/agentflow/plans, newest first, with relative dates
+ * and a detail view that renders the selected plan's markdown (via
+ * the read-only parity plan-body fetch). Filenames and UUIDs stop
+ * being titles when a plan has no heading.
  */
 export function PlansPanel() {
-  const plans = useList(() => window.api.parity.plans())
+  const [plans, setPlans] = useState<Awaited<ReturnType<typeof window.api.parity.plans>> | null>(null)
+  const [query, setQuery] = useState("")
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [body, setBody] = useState<string | null>(null)
+  const [bodyLoading, setBodyLoading] = useState(false)
+  const reload = useCallback(async () => {
+    try { setPlans(await window.api.parity.plans()) } catch { setPlans([]) }
+  }, [])
+  useEffect(() => { void reload() }, [reload])
+  useEffect(() => {
+    if (!selectedId) { setBody(null); return }
+    let live = true
+    setBodyLoading(true)
+    window.api.parity.planBody(selectedId)
+      .then((b) => { if (live) { setBody(b); setBodyLoading(false) } })
+      .catch(() => { if (live) { setBody(null); setBodyLoading(false) } })
+    return () => { live = false }
+  }, [selectedId])
+  const planTitle = (pl: NonNullable<typeof plans>[number]) => (pl.title && pl.title !== pl.id ? pl.title : "Untitled plan")
+  const q = query.trim().toLowerCase()
+  const visible = (plans ?? []).filter((pl) => !q || planTitle(pl).toLowerCase().includes(q))
+  const selected = visible.find((pl) => pl.id === selectedId) ?? null
+  const bodyHtml = useMemo(
+    () => (body ? DOMPurify.sanitize(marked.parse(body, { async: false }) as string) : null),
+    [body],
+  )
   return (
-    <VStack gap={3} padding={6}>
-      <Heading level={1}>Plans</Heading>
-      <Text type="supporting">Agentflow plans from ~/.grok-local/agentflow/plans (read-only). Per-session plans appear in the Agents context inspector for the active session.</Text>
-      {plans === null ? <Text>Loading…</Text> : plans.length === 0 ? <Text type="supporting">No agentflow plans found.</Text> :
-        plans.map((pl) => (
-          <Card key={pl.id} padding={3}>
-            <Text weight="semibold">{pl.title}</Text>{" "}
-            <Text type="supporting">{new Date(pl.updatedAt).toLocaleString()}</Text>
-          </Card>
-        ))}
+    <VStack gap={3} padding={PANEL_PADDING}>
+      <PanelHeader
+        title="Plans"
+        description="Plans the agent has written, newest first. Select one to read it."
+        actions={<Button label="Refresh" icon={<RefreshCw size={14} />} onClick={() => void reload()} />}
+      />
+      <TextInput type="search" label="Search plans" value={query} onChange={setQuery} />
+      {plans === null ? (
+        <HStack gap={2} align="center"><Spinner size="sm" /><Text type="supporting">Loading plans…</Text></HStack>
+      ) : plans.length === 0 ? (
+        <EmptyState title="No plans yet" description="When the agent writes a plan before a big task, it shows up here." />
+      ) : visible.length === 0 ? (
+        <Text type="supporting">No plans match your search.</Text>
+      ) : (
+        <div className="runs-layout">
+          <div className="runs-list">
+            {visible.map((pl) => (
+              <button key={pl.id} className={`run-row${selectedId === pl.id ? " run-row-active" : ""}`} onClick={() => setSelectedId(pl.id)}>
+                <span className="row-title">{planTitle(pl)}</span>
+                <span className="row-meta">{relativeTime(pl.updatedAt)}</span>
+              </button>
+            ))}
+          </div>
+          {selected ? (
+            <Card padding={4}>
+              <VStack gap={3}>
+                <Heading level={2}>{planTitle(selected)}</Heading>
+                <Text type="supporting">Updated {relativeTime(selected.updatedAt)} · {new Date(selected.updatedAt).toLocaleString()}</Text>
+                {bodyLoading ? (
+                  <HStack gap={2} align="center"><Spinner size="sm" /><Text type="supporting">Loading plan…</Text></HStack>
+                ) : bodyHtml ? (
+                  <div className="md" dangerouslySetInnerHTML={{ __html: bodyHtml }} />
+                ) : (
+                  <Text type="supporting">This plan's text couldn't be read.</Text>
+                )}
+              </VStack>
+            </Card>
+          ) : (
+            <Text type="supporting">Select a plan to read it.</Text>
+          )}
+        </div>
+      )}
     </VStack>
   )
 }
+
 
 /**
  * Agent (Telegram) section — Phase 9 parity port of the classic
