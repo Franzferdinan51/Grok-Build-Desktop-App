@@ -15,7 +15,7 @@ export default defineConfig({
     build: {
       emptyOutDir: false,
       rollupOptions: {
-        external: ["playwright", "playwright-core", "chromium-bidi"],
+        external: ["playwright", "playwright-core", "chromium-bidi", "electron-store"],
         input: {
           index: resolve(__dirname, "src/main/index.ts"),
         },
