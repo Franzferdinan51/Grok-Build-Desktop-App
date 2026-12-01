@@ -8,6 +8,8 @@ import { StatusBar } from "./StatusBar"
 import { CommandPalette } from "./CommandPalette"
 import { ToastHub } from "./ToastHub"
 import { PlaceholderPanel, RunsPanel, RuntimePanel, ScheduledPanel, SettingsPanel, ExtensionsPanel, MemoryPanel, PlansPanel, BrowserPanel, TelegramPanel } from "./panels"
+import { notify } from "./store"
+import { resolveInitialActiveId, type ShellProject } from "./project-select"
 import { AgentsWindow } from "./AgentsWindow"
 const WorkspacePanel = lazy(() => import("./WorkspacePanel").then((m) => ({ default: m.WorkspacePanel })))
 const ReviewPanel = lazy(() => import("./ReviewPanel").then((m) => ({ default: m.ReviewPanel })))
@@ -37,7 +39,10 @@ export function AppShell() {
   const setSection = useShell((s) => s.setSection)
   const setPaletteOpen = useShell((s) => s.setPaletteOpen)
   const setThemeMode = useShell((s) => s.setThemeMode)
-  const [projects, setProjects] = useState<{ id: string; name: string; branch?: string }[]>([])
+  const projects = useShell((s) => s.projects)
+  const activeProjectId = useShell((s) => s.activeProjectId)
+  const setProjects = useShell((s) => s.setProjects)
+  const selectProject = useShell((s) => s.selectProject)
   // Sidebar visibility: hamburger button + Cmd+B toggle it manually;
   // crossing into the narrow layout (<=760px, where CSS turns the sidebar
   // into a drawer) auto-collapses it, and widening restores it — unless
@@ -52,7 +57,17 @@ export function AppShell() {
   const sidebarOpen = sidebar.open
 
   useEffect(() => {
-    window.api.projects.list().then((p) => setProjects(p.map((x) => ({ id: x.id, name: x.name, branch: x.branch })))).catch(() => {})
+    void (async () => {
+      try {
+        const [list, storedId, storedPath] = await Promise.all([
+          window.api.projects.list(),
+          window.api.store.get<string>("ui.activeProjectId").catch(() => undefined),
+          window.api.store.get<string>("workspace.last").catch(() => undefined),
+        ])
+        const mapped: ShellProject[] = list.map((x) => ({ id: x.id, name: x.name, path: x.path, branch: x.branch, exists: x.exists }))
+        setProjects(mapped, resolveInitialActiveId(mapped, storedId ?? null, storedPath ?? null))
+      } catch { /* sidebar is best-effort; panels surface real errors */ }
+    })()
     window.api.store.get<string>("ui.themeMode").then((m) => {
       if (m === "light" || m === "dark" || m === "system") setThemeMode(m)
     }).catch(() => {})
@@ -123,10 +138,39 @@ export function AppShell() {
           </div>
           <Text type="supporting">Projects</Text>
           <div className="sidebar-nav">
-            {projects.length === 0 ? <Text type="supporting">No projects</Text> : projects.map((p) => (
-              <div key={p.id} className="side-item-static">
-                <Text>{p.name}</Text>
-                {p.branch ? <Text type="supporting">{p.branch}</Text> : null}
+            {projects.length === 0 ? <Text type="supporting">No projects yet</Text> : projects.map((p) => (
+              <div key={p.id} className={`side-project${p.id === activeProjectId ? " side-project-active" : ""}`}>
+                <button
+                  className="side-project-main"
+                  aria-current={p.id === activeProjectId ? "true" : undefined}
+                  title={p.exists ? p.path : `Folder missing: ${p.path}`}
+                  onClick={() => {
+                    if (!p.exists) {
+                      notify({ kind: "error", title: "Project folder is missing", body: `${p.path} no longer exists on disk. Remove it from the list or restore the folder.` })
+                      return
+                    }
+                    selectProject(p.id)
+                  }}
+                >
+                  <Text>{p.name}</Text>
+                  {p.exists
+                    ? (p.branch ? <Text type="supporting">{p.branch}</Text> : null)
+                    : <span className="side-project-missing">Missing</span>}
+                </button>
+                {!p.exists ? (
+                  <button
+                    className="side-project-remove"
+                    aria-label={`Remove missing project ${p.name}`}
+                    title="Remove from list"
+                    onClick={() => {
+                      void window.api.projects.remove(p.id).then(async () => {
+                        const list = await window.api.projects.list()
+                        setProjects(list.map((x) => ({ id: x.id, name: x.name, path: x.path, branch: x.branch, exists: x.exists })))
+                        notify({ kind: "info", title: "Project removed", body: p.name })
+                      }).catch(() => {})
+                    }}
+                  >×</button>
+                ) : null}
               </div>
             ))}
           </div>

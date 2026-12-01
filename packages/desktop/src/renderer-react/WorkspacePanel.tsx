@@ -10,7 +10,8 @@ import { Text } from "@astryxdesign/core/Text"
 import { Heading } from "@astryxdesign/core/Heading"
 import { ChevronDown, ChevronRight, File, FileCode, FileJson, FileText, Folder, FolderOpen, Image as ImageIcon, RefreshCw } from "lucide-react"
 import { buildTree, gitBadge, iconKindFor, type TreeNode } from "./file-tree"
-import { notify } from "./store"
+import { notify, useShell } from "./store"
+import { activeWorkspaceProject } from "./project-select"
 import { EditorTabs } from "./EditorTabs"
 
 const ICONS: Record<string, typeof File> = {
@@ -57,11 +58,9 @@ function TreeRow({ node, depth, expanded, toggle, git, active, onOpen }: {
 }
 
 export function useWorkspaceRoot(): string {
-  const [root, setRoot] = useState("")
-  useEffect(() => {
-    window.api.projects.list().then((p) => { if (p[0]) setRoot(p[0].path) }).catch(() => {})
-  }, [])
-  return root
+  const projects = useShell((s) => s.projects)
+  const activeProjectId = useShell((s) => s.activeProjectId)
+  return activeWorkspaceProject(projects, activeProjectId)?.path ?? ""
 }
 
 export function WorkspacePanel() {

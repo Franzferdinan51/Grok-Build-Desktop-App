@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react"
 import { HStack } from "@astryxdesign/core/HStack"
 import { Text } from "@astryxdesign/core/Text"
+import { useShell } from "./store"
+import { pickActiveProject } from "./project-select"
 
 type Snapshot = {
   backend?: Awaited<ReturnType<typeof window.api.backend.status>>
@@ -30,7 +32,8 @@ export function StatusBar() {
           window.api.localStudio.status(),
           window.api.projects.list(),
         ])
-        setSnap({ backend, systemone, studio, project: projects[0] ?? null })
+        const shell = useShell.getState()
+        setSnap({ backend, systemone, studio, project: pickActiveProject(projects, shell.activeProjectId) ?? projects[0] ?? null })
       } catch {
         /* status bar is best-effort; panels surface real errors */
       } finally {

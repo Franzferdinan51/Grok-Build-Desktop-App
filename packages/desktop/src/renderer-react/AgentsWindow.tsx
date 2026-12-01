@@ -22,6 +22,7 @@ import { Send, Square } from "lucide-react"
 import { notify, useShell } from "./store"
 import { needsRichRendering } from "./rich-content"
 import { buildThreadFromLive } from "./thread-persist"
+import { activeWorkspaceProject } from "./project-select"
 import { applyMention, filterMentionFiles, findMentionQuery, type MentionQuery } from "./composer-mentions"
 
 type BackendEvent = Parameters<Parameters<typeof window.api.backend.onEvent>[0]>[0]
@@ -158,8 +159,14 @@ export function AgentsWindow() {
       setModelInfo(new Map((c.details ?? []).map((d) => [d.id, { loaded: d.loaded, contextLength: d.contextLength }])))
       if (c.defaultModel) setModel(c.defaultModel)
     }).catch(() => {})
-    window.api.projects.list().then((p) => { if (p[0]) setWorkspace(p[0].path) }).catch(() => {})
   }, [refreshSummaries])
+
+  const shellProjects = useShell((s) => s.projects)
+  const shellActiveId = useShell((s) => s.activeProjectId)
+  useEffect(() => {
+    const active = activeWorkspaceProject(shellProjects, shellActiveId)
+    if (active) setWorkspace(active.path)
+  }, [shellProjects, shellActiveId])
 
   const appendLog = useCallback((log: LogEntry) => {
     const msgs = [...liveRef.current]
