@@ -963,3 +963,54 @@ Phase B shipped, all with CI green on macOS + Windows:
 
 Unit tests grew 356 → 397 across the overhaul. Deltas vs the spec
 are recorded in `docs/UX-REDESIGN.md`.
+
+## Addendum — Mermaid labels, round 2 (PR #52, merged `bd23c98`)
+
+PR #41's fix did not hold. Session cc-11's CDP inspection of the
+installed build found the three `<foreignObject>` elements surviving
+sanitization with width/height set but **zero children and zero
+`<text>` elements in the document**: DOMPurify admits the wrapper tag
+but strips the label HTML Mermaid puts inside it
+(`<span class="nodeLabel"><p>Start</p></span>`). The #41 regression
+test asserted the wrapper tag's presence, not label content — which
+is why CI stayed green while the defect persisted.
+
+**Root cause, round 2.** `rich-render.ts` set only the
+diagram-scoped `flowchart: { htmlLabels: false }`. Mermaid 12
+deprecated that key in favour of the root-level `htmlLabels`, and in
+the pinned 12.4.0 build the scoped key alone no longer takes effect.
+Verified empirically in Chromium against the pinned build, rendering
+`graph TD / A[Start] --> B[Render] / B --> C[Done]`: scoped-only →
+3 foreignObject, 0 text elements; root `htmlLabels: false` →
+0 foreignObject, one `<text>` per label; defaults → foreignObject.
+
+**Fix.** The initialize config now lives in a pure
+`mermaidConfigFor(dark)` helper in `rich-content.ts` and sets
+`htmlLabels: false` at the ROOT (the deprecated scoped key is kept
+alongside — one flowchart shape path still reads it directly for
+label positioning). Labels render as native SVG `<text>`, which
+survives DOMPurify as ordinary SVG content in both themes.
+`RICH_SANITIZE_OPTIONS` is unchanged (the `foreignObject` allow-list
+stays for diagram types that still emit it); the diff is confined to
+the rich-rendering path.
+
+**Strengthened regression tests.** (1) A config contract test:
+`mermaidConfigFor` must return root `htmlLabels === false` for both
+themes. (2) A sanitize test that runs the real DOMPurify with the
+app's real `RICH_SANITIZE_OPTIONS` (DOM via `linkedom`, added as a
+devDependency) over a verbatim mermaid@12.4.0 fixture
+(`fixtures/mermaid-flowchart-svg-labels.svg`) and asserts the actual
+label text — Start / Render / Done — survives inside `<text>`
+elements. Desktop unit suite 398/398; `typecheck:react` clean;
+CI green on macOS + Windows.
+
+**Vision verification (session cc-15, installed build from
+`bd23c98`).** Seeded throwaway `--user-data-dir` profile, "Rich
+rendering verification" conversation, personally inspected at full
+window and at 3× crop: **dark theme — Start / Render / Done labels
+crisp and legible** inside the nodes, arrows correct; **light
+theme — same, dark text on the lavender default-theme fill**.
+Shiki highlighting and KaTeX (inline + display integral) verified
+correct in both themes. No observation was safety-flagged. The
+throwaway profile was discarded and the seeded instance closed;
+the real app and its store were not touched.
