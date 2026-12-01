@@ -27,13 +27,16 @@ import { RefreshCw } from "lucide-react"
 import { parseUnifiedDiff, type ParsedDiff } from "./diff-parse"
 import { splitUnifiedDiff } from "../shared/hunk-patch.ts"
 import { gitBadge } from "./file-tree"
-import { notify } from "./store"
+import { notify, useShell } from "./store"
+import { PanelHeader } from "./PanelHeader"
+import { EmptyState } from "@astryxdesign/core/EmptyState"
 import { useWorkspaceRoot } from "./WorkspacePanel"
 
 type Change = { status: string; path: string; staged?: boolean }
 
 export function ReviewPanel() {
   const root = useWorkspaceRoot()
+  const setSection = useShell((st) => st.setSection)
   const [changes, setChanges] = useState<Change[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [diffs, setDiffs] = useState<Record<string, ParsedDiff>>({})
@@ -101,13 +104,17 @@ export function ReviewPanel() {
     : []
 
   return (
-    <div className="review-grid">
+    <div className="review-shell">
+      <div className="ide-header">
+        <PanelHeader
+          title="Review"
+          description={changes.length === 0 ? "No changes in this project." : `${changes.length} changed file${changes.length === 1 ? "" : "s"}`}
+          actions={<Button label="Refresh" icon={<RefreshCw size={14} />} onClick={() => void refresh()} />}
+        />
+      </div>
+      <div className="review-grid">
       <div className="review-list">
-        <div className="ide-tree-head">
-          <Heading level={3}>Changed files ({changes.length})</Heading>
-          <button className="icon-btn" title="Refresh" aria-label="Refresh review" onClick={() => void refresh()}><RefreshCw size={14} /></button>
-        </div>
-        <Text type="supporting">Stage = accept a file into the git index. Unstage = take it back out (edits stay on disk). Tracked files with unstaged changes also offer per-hunk stage/discard below their diff — whole hunks only, no line splitting. Untracked files are file-level only.</Text>
+        <Text type="supporting">Stage a file to include it in the next commit. Discard throws its changes away. Untracked files can only be staged or discarded whole.</Text>
         {changes.length === 0 ? <Text type="supporting">Working tree clean.</Text> : changes.map((c) => (
           <button key={c.path} className={`review-file${selected === c.path ? " review-file-active" : ""}`} onClick={() => setSelected(c.path)}>
             <span className={`git-badge git-badge-${gitBadge(c.status) ?? "M"}`}>{gitBadge(c.status)}</span>
@@ -124,12 +131,12 @@ export function ReviewPanel() {
               <Text weight="semibold">{selected}</Text>
               {selectedChange?.staged
                 ? <Button label="Unstage file" variant="secondary" onClick={() => void act(selected, "unstage")} />
-                : <Button label="Stage file (accept into index)" variant="secondary" onClick={() => void act(selected, "stage")} />}
+                : <Button label="Stage file" variant="secondary" onClick={() => void act(selected, "stage")} />}
               <Button label="Discard changes" variant="secondary" onClick={() => void act(selected, "discard")} />
             </div>
             {selectedHunks.length > 0 ? (
               <div className="review-hunks">
-                <Text type="supporting">Hunks in the working-tree diff ({selectedHunks.length}) — stage or discard one whole hunk at a time:</Text>
+                <Text type="supporting">Stage or discard one whole hunk at a time:</Text>
                 {selectedHunks.map((hunk) => (
                   <div key={hunk.index} className="review-hunk">
                     <span className="review-hunk-head">Hunk {hunk.index + 1} · <span className="count-add">+{hunk.adds}</span> <span className="count-del">-{hunk.dels}</span> · {hunk.header}</span>
@@ -145,7 +152,16 @@ export function ReviewPanel() {
               )) : <Text type="supporting">Loading diff…</Text>}
             </div>
           </>
-        ) : <div className="ide-empty"><Text type="supporting">No changes to review.</Text></div>}
+        ) : (
+          <div className="ide-empty">
+            <EmptyState
+              title="Working tree clean"
+              description="There are no changes to review in this project."
+              actions={<Button label="Open Workspace" variant="secondary" onClick={() => setSection("workspace")} />}
+            />
+          </div>
+        )}
+      </div>
       </div>
     </div>
   )

@@ -34,6 +34,11 @@ type ShellState = {
    *  action pattern as New chat). */
   sidebarToggleNonce: number
   requestSidebarToggle: () => void
+  /** Set by the palette's "Check app health": the Settings panel opens
+   *  on this tab, then clears the request. */
+  settingsTabRequest: string | null
+  requestSettingsTab: (tab: string) => void
+  clearSettingsTabRequest: () => void
   /** Label of the currently running agent run, shown in the status
    *  bar; null when idle. Set by AgentsWindow (UX redesign). */
   activeRunLabel: string | null
@@ -77,6 +82,9 @@ export const useShell = create<ShellState>((set, get) => ({
   requestNewChat: () => set((s) => ({ section: "agents", newChatNonce: s.newChatNonce + 1 })),
   sidebarToggleNonce: 0,
   requestSidebarToggle: () => set((s) => ({ sidebarToggleNonce: s.sidebarToggleNonce + 1 })),
+  settingsTabRequest: null,
+  requestSettingsTab: (tab) => set({ section: "settings", settingsTabRequest: tab }),
+  clearSettingsTabRequest: () => set({ settingsTabRequest: null }),
   activeRunLabel: null,
   setActiveRunLabel: (activeRunLabel) => set({ activeRunLabel }),
 }))

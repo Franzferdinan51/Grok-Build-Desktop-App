@@ -12,6 +12,8 @@ import { ChevronDown, ChevronRight, File, FileCode, FileJson, FileText, Folder, 
 import { buildTree, gitBadge, iconKindFor, type TreeNode } from "./file-tree"
 import { notify, useShell } from "./store"
 import { activeWorkspaceProject } from "./project-select"
+import { Button } from "@astryxdesign/core/Button"
+import { PanelHeader } from "./PanelHeader"
 import { EditorTabs } from "./EditorTabs"
 
 const ICONS: Record<string, typeof File> = {
@@ -65,6 +67,9 @@ export function useWorkspaceRoot(): string {
 
 export function WorkspacePanel() {
   const root = useWorkspaceRoot()
+  const projects = useShell((st) => st.projects)
+  const activeProjectId = useShell((st) => st.activeProjectId)
+  const project = activeWorkspaceProject(projects, activeProjectId)
   const [entries, setEntries] = useState<Awaited<ReturnType<typeof window.api.workspace.tree>>>([])
   const [git, setGit] = useState<Map<string, string>>(new Map())
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -105,11 +110,18 @@ export function WorkspacePanel() {
   if (!root) return <div className="ide-empty"><Text type="supporting">No project open — add a project first.</Text></div>
 
   return (
-    <div className="ide-grid">
+    <div className="ide-shell">
+      <div className="ide-header">
+        <PanelHeader
+          title={project?.name ?? "Workspace"}
+          description={root}
+          actions={<Button label="Refresh" icon={<RefreshCw size={14} />} onClick={() => void refresh()} />}
+        />
+      </div>
+      <div className="ide-grid">
       <div className="ide-tree">
         <div className="ide-tree-head">
           <Heading level={3}>Files</Heading>
-          <button className="icon-btn" title="Refresh tree" aria-label="Refresh tree" onClick={() => void refresh()}><RefreshCw size={14} /></button>
         </div>
         <div className="ide-tree-scroll">
           {tree.length === 0 ? <Text type="supporting">No files found in this workspace (the folder may have been moved or deleted).</Text> : tree.map((node) => (
@@ -119,6 +131,7 @@ export function WorkspacePanel() {
       </div>
       <div className="ide-editor-host">
         <EditorTabs root={root} activePath={activeFile} onActivate={setActiveFile} />
+      </div>
       </div>
     </div>
   )
