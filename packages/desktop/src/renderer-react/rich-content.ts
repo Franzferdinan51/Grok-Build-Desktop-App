@@ -234,16 +234,60 @@ export function escapeHtml(text: string): string {
 /**
  * DOMPurify options for the rich-rendered transcript HTML.
  *
- * `foreignObject` MUST be allow-listed explicitly: DOMPurify's SVG
- * profile does not include it, and Mermaid renders its node/edge
- * labels as HTML inside <foreignObject> elements. Without this, every
- * diagram label is silently stripped and diagrams render as empty
- * boxes and arrows (root-caused 2026-11-30 via CDP DOM inspection:
- * raw Mermaid output carried 6 foreignObject labels, the sanitized
- * DOM carried 0). DOMPurify still sanitizes the HTML nested inside
- * the foreignObject, so scripts/handlers in label text stay stripped.
+ * The `svg` profile is what carries Mermaid's native SVG <text>
+ * labels through sanitization — since the round-2 fix (see
+ * mermaidConfigFor below) flowchart labels are SVG text, not HTML,
+ * so they survive as ordinary SVG content.
+ *
+ * `foreignObject` stays allow-listed for the diagram types that
+ * still emit it (e.g. sequence diagrams): DOMPurify's SVG profile
+ * does not include the tag, and without the entry those elements
+ * vanish entirely instead of degrading. DOMPurify still sanitizes
+ * any HTML nested inside, so scripts/handlers in label text stay
+ * stripped.
  */
 export const RICH_SANITIZE_OPTIONS = {
   USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true },
   ADD_TAGS: ["foreignObject"],
+}
+
+/**
+ * The Mermaid initialize() config used for every transcript diagram.
+ *
+ * `htmlLabels: false` MUST sit at the ROOT of the config. Mermaid 12
+ * deprecated the diagram-scoped `flowchart.htmlLabels` key, and in
+ * the pinned 12.4.0 build the scoped key alone no longer takes
+ * effect (verified empirically in Chromium: scoped-only produced 3
+ * <foreignObject> labels and zero <text> elements; the root key
+ * produced zero <foreignObject> and one <text> per label).
+ *
+ * Root-level `htmlLabels: false` makes Mermaid render node/edge
+ * labels as native SVG <text> instead of HTML inside
+ * <foreignObject>. That distinction is the whole ballgame for the
+ * transcript: DOMPurify strips the HTML nested inside a
+ * <foreignObject> in a real browser DOM, so HTML labels arrived as
+ * empty boxes (the round-1 defect — PR #41 allow-listed the wrapper
+ * tag, but the label content inside it was still removed). SVG
+ * <text> is ordinary SVG content and survives sanitization intact.
+ *
+ * The deprecated scoped key is kept alongside: one flowchart shape
+ * path still reads `flowchart.htmlLabels` directly for label
+ * positioning, and it must agree with the root value.
+ */
+export type MermaidRenderConfig = {
+  startOnLoad: false
+  securityLevel: "strict"
+  theme: "dark" | "default"
+  htmlLabels: boolean
+  flowchart: { htmlLabels: boolean }
+}
+
+export function mermaidConfigFor(dark: boolean): MermaidRenderConfig {
+  return {
+    startOnLoad: false,
+    securityLevel: "strict",
+    theme: dark ? "dark" : "default",
+    htmlLabels: false,
+    flowchart: { htmlLabels: false },
+  }
 }

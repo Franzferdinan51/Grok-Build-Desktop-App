@@ -1,5 +1,8 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import DOMPurify from "dompurify"
+import { parseHTML } from "linkedom"
 import {
   containsCode,
   containsMath,
@@ -7,11 +10,17 @@ import {
   escapeHtml,
   extractMath,
   isInlineMathContent,
+  mermaidConfigFor,
   needsRichRendering,
   RICH_SANITIZE_OPTIONS,
   shikiLangFor,
   splitByFences,
 } from "./rich-content.ts"
+
+// In Node, dompurify's default export is the createDOMPurify factory;
+// the published types only model the browser-bound instance, hence
+// the narrow cast through unknown.
+const createDOMPurify = DOMPurify as unknown as (window: unknown) => typeof DOMPurify
 
 test("splitByFences separates prose and code", () => {
   const segs = splitByFences("hello\n\n```ts\nconst a = 1\n```\n\nbye")
@@ -121,11 +130,54 @@ test("escapeHtml escapes the dangerous characters", () => {
   assert.equal(escapeHtml(`<a href="x">&</a>`), "&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;")
 })
 
-test("rich sanitize options keep mermaid labels (foreignObject allow-listed)", () => {
-  // Mermaid labels live in <foreignObject>; DOMPurify strips the tag
-  // unless it is explicitly added. Losing this regresses every
-  // diagram to empty boxes.
-  assert.ok(RICH_SANITIZE_OPTIONS.ADD_TAGS.includes("foreignObject"))
+test("mermaid config renders labels as native SVG text (root htmlLabels off)", () => {
+  // Regression, round 2: the diagram-scoped flowchart.htmlLabels key
+  // alone is ignored by mermaid 12.4.0 — diagrams came out with HTML
+  // labels inside <foreignObject>, whose nested HTML DOMPurify strips
+  // in a real browser DOM, leaving empty boxes. The ROOT htmlLabels
+  // key is the one that takes effect (verified in Chromium against
+  // the pinned build); it must stay false so labels are emitted as
+  // native SVG <text> elements.
+  for (const dark of [true, false]) {
+    const cfg = mermaidConfigFor(dark)
+    assert.equal(cfg.htmlLabels, false)
+    assert.equal(cfg.flowchart.htmlLabels, false)
+  }
+  assert.equal(mermaidConfigFor(true).theme, "dark")
+  assert.equal(mermaidConfigFor(false).theme, "default")
   assert.equal(RICH_SANITIZE_OPTIONS.USE_PROFILES.svg, true)
   assert.equal(RICH_SANITIZE_OPTIONS.USE_PROFILES.html, true)
+})
+
+test("sanitized mermaid output keeps the actual label text", () => {
+  // Fixture: verbatim mermaid@12.4.0 render of
+  //   graph TD / A[Start] --> B[Render] / B --> C[Done]
+  // produced in Chromium with mermaidConfigFor(true). The assertion
+  // that matters is on the label TEXT in text-bearing elements after
+  // the app's real sanitize pass — the round-1 test only asserted
+  // the <foreignObject> wrapper survived, which is exactly how empty
+  // boxes shipped behind a green suite.
+  const svg = readFileSync(
+    new URL("./fixtures/mermaid-flowchart-svg-labels.svg", import.meta.url),
+    "utf8",
+  )
+  assert.ok(
+    !svg.includes("foreignObject"),
+    "fixture must use SVG-text labels, not foreignObject",
+  )
+  const { window } = parseHTML("<!doctype html><html><head></head><body></body></html>")
+  const purify = createDOMPurify(window)
+  const clean = purify.sanitize(svg, RICH_SANITIZE_OPTIONS)
+  const { document } = parseHTML(
+    `<!doctype html><html><head></head><body>${clean}</body></html>`,
+  )
+  const labelTexts = Array.from(document.querySelectorAll("text")).map((el) =>
+    el.textContent?.trim(),
+  )
+  for (const label of ["Start", "Render", "Done"]) {
+    assert.ok(
+      labelTexts.includes(label),
+      `label "${label}" must survive sanitization as SVG text, got ${JSON.stringify(labelTexts)}`,
+    )
+  }
 })

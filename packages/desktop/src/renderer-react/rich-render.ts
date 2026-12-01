@@ -19,6 +19,7 @@ import "katex/dist/katex.min.css"
 import {
   escapeHtml,
   extractMath,
+  mermaidConfigFor,
   shikiLangFor,
   splitByFences,
 } from "./rich-content"
@@ -119,12 +120,7 @@ async function renderMermaid(code: string, dark: boolean): Promise<string> {
   try {
     const mermaid = await loadMermaid()
     // Re-initialize per render so a light/dark toggle is honoured.
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: "strict",
-      theme: dark ? "dark" : "default",
-      flowchart: { htmlLabels: false },
-    })
+    mermaid.initialize(mermaidConfigFor(dark))
     const id = `mmd-${Date.now().toString(36)}-${mermaidSeq++}`
     const { svg } = await mermaid.render(id, code)
     return `<div class="mermaid-diagram">${svg}</div>`
