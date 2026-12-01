@@ -4,6 +4,8 @@
 
 import type { Configuration } from "electron-builder"
 import { execFileSync } from "node:child_process"
+import { existsSync, readdirSync, rmSync } from "node:fs"
+import { join } from "node:path"
 
 const config: Configuration = {
   appId: "ai.grokbuild.desktop",
@@ -35,6 +37,24 @@ const config: Configuration = {
   },
   afterPack: async (context) => {
     if (context.electronPlatformName === "darwin") execFileSync("xattr", ["-cr", context.appOutDir])
+    // Resource diet R1 (mirrors scripts/prune-prebuilds.mjs on the
+    // package-local route): node-pty ships prebuilds for every
+    // platform (~58 MB of foreign binaries per install); keep only
+    // the one this build targets. Guarded — a layout surprise makes
+    // this a no-op, never a failed package.
+    const archName = context.arch === 3 ? "arm64" : context.arch === 1 ? "x64" : null
+    if (archName) {
+      const resourcesDir = context.electronPlatformName === "darwin"
+        ? join(context.appOutDir, `${context.packager.appInfo.productName}.app`, "Contents", "Resources")
+        : join(context.appOutDir, "resources")
+      const prebuilds = join(resourcesDir, "app.asar.unpacked", "node_modules", "node-pty", "prebuilds")
+      if (existsSync(prebuilds)) {
+        const keep = `${context.electronPlatformName}-${archName}`
+        for (const entry of readdirSync(prebuilds)) {
+          if (entry !== keep) rmSync(join(prebuilds, entry), { recursive: true, force: true })
+        }
+      }
+    }
   },
   mac: {
     icon: "icon.icns",

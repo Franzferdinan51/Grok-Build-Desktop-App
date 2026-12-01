@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url"
 import { dirname, join, resolve } from "node:path"
 import { mkdirSync, rmSync, existsSync, cpSync, readFileSync, writeFileSync, renameSync, lstatSync, readdirSync, readlinkSync, realpathSync } from "node:fs"
 import { resolveRuntimePackageDir } from "./resolve-runtime-dep.mjs"
+import { pruneNodePtyPrebuilds } from "./prune-prebuilds.mjs"
 
 /**
  * Fail loudly if any symlink inside the assembled bundle points outside it.
@@ -200,6 +201,12 @@ for (const dep of ["playwright", "playwright-core", "node-pty"]) {
   // the anchor package that carries it.
   cpSync(resolveRuntimePackageDir(dep, root), join(appNodeModules, dep), { recursive: true, dereference: true })
 }
+
+// Resource diet R1: node-pty ships prebuilds for every platform
+// (~58 MB of win32 binaries in a macOS install); the app only ever
+// loads the host's. Prune the rest from the copied package.
+const prunedPrebuilds = pruneNodePtyPrebuilds(join(appNodeModules, "node-pty"))
+if (prunedPrebuilds.length) console.log(`Pruned foreign node-pty prebuilds: ${prunedPrebuilds.join(", ")}`)
 
 
 const resources = join(builtApp, "Contents/Resources")
