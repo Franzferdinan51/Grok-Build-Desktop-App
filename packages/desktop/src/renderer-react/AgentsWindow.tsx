@@ -30,6 +30,7 @@ import { buildThreadFromLive } from "./thread-persist"
 import { groupTranscript, groupClosedTitle, groupRunningTitle, formatTurnDuration } from "./transcript-groups"
 import { createLogCoalescer, type LogCoalescer } from "./stream-coalesce"
 import { contextPressure } from "./context-pressure"
+import { createDoubleEscapeDetector } from "./double-escape"
 import { activeWorkspaceProject } from "./project-select"
 import { applyMention, filterMentionFiles, findMentionQuery, type MentionQuery } from "./composer-mentions"
 
@@ -305,6 +306,8 @@ export function AgentsWindow() {
   const queueRef = useRef<string[]>([])
   const scrollRef = useRef<HTMLDivElement>(null)
   const runStartRef = useRef(0)
+  const escDetectorRef = useRef<((now: number) => boolean) | null>(null)
+  if (!escDetectorRef.current) escDetectorRef.current = createDoubleEscapeDetector(500)
 
   const setLiveBoth = (msgs: LiveMsg[]) => { liveRef.current = msgs; setLive(msgs) }
   const setQueueBoth = (q: string[]) => { queueRef.current = q; setQueue(q) }
@@ -692,8 +695,26 @@ export function AgentsWindow() {
         {permission ? (
           <Card padding={3} variant="yellow">
             <VStack gap={2}>
-              <Text weight="semibold">Permission requested{permission.title ? `: ${permission.title}` : ""}</Text>
-              <Text type="supporting">The agent is paused until you answer.</Text>
+              {(() => {
+                // The request already carries the tool call it is
+                // asking about (P7): name that call, not just the
+                // generic prompt, so the decision is about something
+                // concrete.
+                const tool = permission.toolCall ? summarizeToolUpdate(JSON.stringify(permission.toolCall)) : null
+                return (
+                  <>
+                    <Text weight="semibold">
+                      {tool
+                        ? `Allow ${tool.name}${tool.target ? ` — ${tool.target}` : ""}?`
+                        : `Permission requested${permission.title ? `: ${permission.title}` : ""}`}
+                    </Text>
+                    <Text type="supporting">
+                      The agent is paused until you answer.
+                      {tool && permission.title ? ` ${permission.title}` : ""}
+                    </Text>
+                  </>
+                )
+              })()}
               <HStack gap={2}>
                 {permission.options.map((o) => (
                   <Button key={o.optionId ?? o.name} label={o.name ?? o.optionId ?? "Allow"}
@@ -739,6 +760,16 @@ export function AgentsWindow() {
                 if (e.key === "ArrowUp") { e.preventDefault(); setMention({ ...mention, index: (mention.index - 1 + mention.files.length) % mention.files.length }); return }
                 if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pickMention(mention.files[mention.index] ?? mention.files[0]); return }
                 if (e.key === "Escape") { e.preventDefault(); setMention(null); return }
+              }
+              if (e.key === "Escape" && runningRef.current) {
+                // Double-Escape stops the run (P16): one Esc is a
+                // no-op here (the mention list consumes its own), two
+                // within 500 ms cancel — deliberate, never accidental.
+                e.preventDefault()
+                if (escDetectorRef.current?.(Date.now())) {
+                  void window.api.backend.cancel(currentRunRef.current || undefined)
+                }
+                return
               }
               if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit() }
             }}
