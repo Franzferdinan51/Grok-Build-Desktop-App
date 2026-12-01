@@ -6,6 +6,23 @@ something way better … the UI/UX on this application is very bad and hard
 to use/handle."* Executed under his standing discretion grant ("do
 whatever is the best for the app").
 
+## Implementation status — implemented 2026-11-30
+
+Shipped on `main` via PRs **#44** (UX-1 shell & navigation), **#46**
+(UX-2 Agents), **#47** (UX-3 data panels), **#48** (UX-4 Settings &
+consistency) and **#51** (UX-4b Browser). After Duckets reported the
+new sidebar had regressed, a source-level comparison against the
+pre-redesign shell confirmed and fixed two losses in **#50**: the
+≤760px drawer behaviour and the footer shortcut hints.
+
+Deltas from this spec, recorded honestly:
+
+- The palette has no "Refresh view" action — there is no uniform
+  per-view refresh mechanism to bind it to.
+- Extensions detail is an inline expanding card, not a Drawer.
+- The narrow-window sidebar is the shared collapse reducer plus a
+  ≤760px drawer CSS rule (restored in #50), not a separate component.
+
 ## Evidence base
 
 - **Own-app audit (Phase A):** every view screenshotted in dark + light

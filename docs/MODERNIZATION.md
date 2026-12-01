@@ -909,3 +909,57 @@ scrolling only); no LM Studio models were loaded or unloaded; no
 Telegram sends. Outstanding after this addendum: the Mermaid label
 content fix described above — the only one of the three cc-9
 defects not closed.
+
+## Addendum — UI/UX overhaul (2026-11-30, Duckets' order)
+
+Duckets graded the modernized app's UI/UX "terrible … very bad and
+hard to use/handle" and ordered a redesign informed by similar apps.
+Phase A produced a full audit (30 screenshots, dark + light; the app
+graded 2/5 overall — navigation 1/5, copy voice 1/5, Scheduled 1/5,
+Workspace 1/5) and the redesign spec in `docs/UX-REDESIGN.md`
+(PR #43). Note the cc-9 addendum above predates the fix run: its one
+outstanding defect (Mermaid labels) was closed by PR #41, and its
+sibling defects by PRs #42 and #45.
+
+Phase B shipped, all with CI green on macOS + Windows:
+
+- **#44 — UX-1 shell & navigation.** One grouped Astryx SideNav
+  (Work / Automate / Agent / Connect + Projects + Settings pinned in
+  the footer; collapse = icon rail of the same component), the
+  PanelHeader framework, the palette rebuilt on Astryx
+  CommandPalette (all 13 destinations + Settings — the old list
+  silently cut Settings at 12), a status bar with StatusDots and a
+  live run indicator, and the phase-number strings deleted from
+  `sections.ts`.
+- **#46 — UX-2 Agents.** Transcript events are parsed, never dumped:
+  plan events render as a checklist, tool events as one-line
+  expandable rows (consecutive duplicates aggregate ×N), usage as a
+  compact footer, thinking as a labelled collapsed block. Sessions
+  list gained search, cleaned one-line titles and relative time; the
+  inspector was rebuilt on MetadataList; the composer queue is
+  removable chips; the empty state offers starter prompts.
+- **#47 — UX-3 data panels.** Runs became master–detail with the
+  shared status taxonomy; the Scheduled create form was surfaced
+  (it existed in the backend with no UI) with cadence presets and
+  relative next-run times; Extensions, Plans and Memory were brought
+  onto the same header/metadata/plain-copy conventions. One read-only
+  backend addition: `readAgentflowPlanBody` for plan detail.
+- **#48 — UX-4 Settings & consistency.** Settings gained an internal
+  section nav (Health first; the palette's "Check app health" lands
+  there), providers became compact rows with in-place edit, and
+  Runtime, Telegram, Workspace, Review and Terminal were aligned
+  (PanelHeaders, plain copy, cause-and-remedy errors).
+- **#51 — UX-4b Browser.** PanelHeader, StatusDot session state, and
+  a dismissible Banner with cause + remedy when host browser control
+  is unavailable.
+- **#50 — Sidebar regression fixes.** Duckets reported the redesigned
+  sidebar had regressed. A source comparison against the pre-redesign
+  shell (78cafa1) confirmed two losses — the ≤760px drawer behaviour
+  (an opened nav crushed the main area in-grid) and the footer
+  shortcut hints (⌘K palette · ⌘B sidebar) — and both were restored.
+  Verified NOT regressed: default open state, ⌘B/reducer behaviour,
+  auto-collapse logic, total expanded chrome (260px vs the old
+  268px rail + sidebar), Settings pinning, missing-project handling.
+
+Unit tests grew 356 → 397 across the overhaul. Deltas vs the spec
+are recorded in `docs/UX-REDESIGN.md`.
