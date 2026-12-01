@@ -29,6 +29,9 @@ import { Text } from "@astryxdesign/core/Text"
 import { Card } from "@astryxdesign/core/Card"
 import { Button } from "@astryxdesign/core/Button"
 import { RefreshCw } from "lucide-react"
+import { StatusDot } from "@astryxdesign/core/StatusDot"
+import { Banner } from "@astryxdesign/core/Banner"
+import { PanelHeader, PANEL_PADDING } from "./PanelHeader"
 import { notify, useShell } from "./store"
 import { activeWorkspaceProject } from "./project-select"
 import { BROWSER_AGENT_DIRECTIVE_SCHEMA, BROWSER_AGENT_SYSTEM_PROMPT, parseBrowserDirective, type BrowserAction } from "./browser-agent-protocol"
@@ -125,6 +128,7 @@ export function BrowserPanel() {
     return () => { live = false }
   }, [])
 
+  const setSection = useShell((s) => s.setSection)
   const shellProjects = useShell((s) => s.projects)
   const shellActiveId = useShell((s) => s.activeProjectId)
   useEffect(() => {
@@ -440,23 +444,37 @@ export function BrowserPanel() {
   const availableModels = [...new Set([agentModel, ...models].filter(Boolean))]
 
   return (
-    <VStack gap={4} padding={6}>
-      <HStack gap={3} align="center">
-        <Heading level={1}>Browser</Heading>
-        <Button label="Refresh" icon={<RefreshCw size={14} />} onClick={() => void refreshStatus()} />
-      </HStack>
+    <VStack gap={4} padding={PANEL_PADDING}>
+      <PanelHeader
+        title="Browser"
+        description="An agent that browses the web beside you."
+        actions={<Button label="Refresh" icon={<RefreshCw size={14} />} onClick={() => void refreshStatus()} />}
+      />
 
       <Card padding={4} variant={agent?.running ? "green" : undefined}>
         <VStack gap={2}>
           <Heading level={2}>Browser Agent session</Heading>
-          {agent === null ? <Text>Probing…</Text> : (
+          {agent === null ? <Text>Loading…</Text> : (
             <>
-              {kv("Running", agent.running ? "yes" : "no")}
+              <HStack gap={2} align="center">
+                <StatusDot variant={agent.running ? "success" : "neutral"} label="Browser Agent status" />
+                <Text>{agent.running ? "Running" : "Stopped"}</Text>
+              </HStack>
               {agent.url ? kv("URL", agent.url) : null}
               {agent.title ? kv("Page title", agent.title) : null}
             </>
           )}
-          {host ? kv("Host browser control", `${host.backend} — ${host.ok ? "ok" : host.error ?? "unavailable"}`) : null}
+          {host ? (host.ok ? (
+            <Text type="supporting">Host browser control is available ({host.backend}) — the agent can also drive your real browser.</Text>
+          ) : (
+            <Banner
+              status="warning"
+              title="Host browser control isn't available"
+              description={`${host.error ?? "The host browser backend didn't respond."} The embedded browser above still works.`}
+              isDismissable
+              endContent={<Button label="Open Settings" onClick={() => setSection("settings")} />}
+            />
+          )) : null}
         </VStack>
       </Card>
 
@@ -465,7 +483,7 @@ export function BrowserPanel() {
           <header className="browser-chat-header">
             <div>
               <Text weight="semibold">Grok Browser Agent</Text>
-              <Text type="supporting">Browser Use loop · {lastPage?.tools.length ?? 0} WebMCP/page tools</Text>
+              <Text type="supporting">Browser agent · {lastPage?.tools.length ?? 0} tools on this page</Text>
             </div>
             <select
               className="browser-model"
