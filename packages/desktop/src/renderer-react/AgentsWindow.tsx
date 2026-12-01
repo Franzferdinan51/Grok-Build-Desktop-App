@@ -742,13 +742,8 @@ export function AgentsWindow() {
                             </>
                           ) : null}
                           {x.lastRunFailed ? <span className="session-failed">Failed · </span> : null}
-                          {relativeTime(x.updatedAt)} · {x.messageCount} msgs{project ? ` · ${project}` : ""}
-                          {x.model ? (
-                            <>
-                              {" · "}
-                              <span className="session-chip">{x.model}</span>
-                            </>
-                          ) : null}
+                          <span className="session-meta-text">{relativeTime(x.updatedAt)} · {x.messageCount} msgs{project ? ` · ${project}` : ""}</span>
+                          {x.model ? <span className="session-chip">{x.model}</span> : null}
                         </span>
                       </button>
                     )

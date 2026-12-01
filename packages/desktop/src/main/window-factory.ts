@@ -34,7 +34,7 @@ export function createMainWindow(opts: MainWindowOptions = {}): BrowserWindow {
     y: state.y,
     width: state.width,
     height: state.height,
-    minWidth: 900,
+    minWidth: 640,
     minHeight: 600,
     title: APP_NAME,
     icon: appIconPath(),
