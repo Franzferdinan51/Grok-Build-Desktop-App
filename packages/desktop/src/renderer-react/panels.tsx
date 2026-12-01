@@ -579,7 +579,7 @@ export function SettingsPanel() {
           </>
         )}
         {update ? kv("Fork update", update.updateAvailable ? `${update.currentVersion} \u2192 ${update.latestVersion} available` : `up to date (${update.currentVersion})`) : null}
-        <Text type="supporting">Display only. The binary is resolved grok-local-first (GROK_LOCAL_PATH, then ~/.local/bin, then PATH); changing the override stays a classic-view / environment action in this phase. The fork updater is grok-local update --check \u2014 never the upstream xAI installer.</Text>
+        <Text type="supporting">Display only. The binary is resolved grok-local-first (GROK_LOCAL_PATH, then ~/.local/bin, then PATH); changing the override stays a classic-view / environment action in this phase. The fork updater is grok-local update --check — never the upstream xAI installer.</Text>
       </VStack>
       <VStack gap={2}>
         <Heading level={2}>Providers & API keys</Heading>
@@ -672,10 +672,10 @@ export function SettingsPanel() {
       <VStack gap={2}>
         <Heading level={2}>Still in the classic view</Heading>
         <Text type="supporting">
-          These settings have no safe read/write path in the React shell yet and remain in the classic (Solid) UI \u2014 listed
+          These settings have no safe read/write path in the React shell yet and remain in the classic (Solid) UI — listed
           honestly rather than half-migrated:
           run defaults (transport, permission mode, allow/deny/tool lists); schedule creation;
-          memory paths and embedding choice; host-control scripts. Nothing here is duplicated \u2014 one home per setting.
+          memory paths and embedding choice; host-control scripts. Nothing here is duplicated — one home per setting.
           Provider key entry, provider endpoints, custom providers and the MoA form above are at parity with the classic UI.
         </Text>
       </VStack>
