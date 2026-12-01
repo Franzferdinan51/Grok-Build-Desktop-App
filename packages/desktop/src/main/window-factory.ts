@@ -80,11 +80,13 @@ export function createQuickEntryWindow(opts: { onClosed?: () => void } = {}): Br
  */
 export async function loadRenderer(win: BrowserWindow): Promise<void> {
   if (process.env.ELECTRON_RENDERER_URL) await win.loadURL(process.env.ELECTRON_RENDERER_URL)
-  // Modernization: GROK_DESKTOP_UI=react loads the React + Astryx renderer
-  // (out/renderer-react, built by electron.vite.react.config.ts). The Solid
-  // renderer stays the default until the React shell reaches parity.
-  else if (process.env.GROK_DESKTOP_UI === "react") await win.loadFile(join(__dirname, "../renderer-react/index.html"))
-  else await win.loadFile(join(__dirname, "../renderer/index.html"))
+  // Modernization (Phase 9 flip, 2026-11-30): the React + Astryx renderer
+  // (out/renderer-react, built by electron.vite.react.config.ts) is the
+  // DEFAULT. The classic Solid renderer stays reachable as a fallback with
+  // GROK_DESKTOP_UI=classic (or =solid). The Quick Entry window remains
+  // classic-only (see loadQuickEntryRenderer below).
+  else if (process.env.GROK_DESKTOP_UI === "classic" || process.env.GROK_DESKTOP_UI === "solid") await win.loadFile(join(__dirname, "../renderer/index.html"))
+  else await win.loadFile(join(__dirname, "../renderer-react/index.html"))
 }
 
 export async function loadQuickEntryRenderer(win: BrowserWindow): Promise<void> {

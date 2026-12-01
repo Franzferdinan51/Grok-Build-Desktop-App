@@ -1,8 +1,10 @@
 /**
  * renderer-react/main.tsx — React 19 renderer entry point (modernization).
  *
- * Parallel to the SolidJS renderer (src/renderer). Selected at runtime with
- * GROK_DESKTOP_UI=react (see main/window-factory.ts loadRenderer) and built
+ * Parallel to the SolidJS renderer (src/renderer). This is the DEFAULT
+ * renderer since the Phase 9 flip (2026-11-30); the classic Solid UI stays
+ * reachable with GROK_DESKTOP_UI=classic (see main/window-factory.ts
+ * loadRenderer). Built
  * with electron.vite.react.config.ts (`pnpm dev:react` / `pnpm build:react`).
  */
 import "@astryxdesign/core/reset.css"

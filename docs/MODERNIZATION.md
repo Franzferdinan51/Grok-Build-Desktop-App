@@ -511,3 +511,29 @@ Launched the Phase-6-tip React build and drove it: Agents (empty state now centr
   region 1 only, working diff keeps region 2; discard the rest → disk
   = HEAD + region 1). test:unit 314/314, typecheck + typecheck:react
   OK. GUI verification on a scratch repo is the coordinator's pass.
+
+
+## Phase 8/9 close-out — the flip (2026-11-30)
+
+All Phase 8/9 items shipped and merged (PRs #18-#27): package-local ESM
+__dirname shim + React renderer in install:mac builds (#18); ACP v2
+client tolerance + probe surface, with docs/ACP-V2-READINESS.md proving
+grok-local 0.7.0 is ACP v1-only (#19); schedules:update IPC + edit forms
+in both shells (#20); shiki/KaTeX/Mermaid transcript rendering, fully
+lazy-loaded (#21); Browser Agent full React UI (#22); Telegram write
+controls in React (#23); multi-tab terminal (#24); per-hunk stage/discard
+in Review (#25); provider secret + MoA editing in React Settings (#26);
+SystemOne pin write path (#27).
+
+FLIP JUDGMENT: with Browser Agent and Telegram — the two first-class
+surfaces that blocked the flip — at verified build/test parity, and every
+other Phase 5 gate item closed (rendering, schedule edit, pin write,
+terminal tabs, per-hunk, MoA/secrets), the default UI is now React.
+window-factory loadRenderer loads out/renderer-react by default; the
+classic Solid renderer remains one env var away
+(GROK_DESKTOP_UI=classic or =solid) and is still built and shipped. The
+Quick Entry window remains classic-only by design (no React equivalent
+exists; it is a small standalone surface, not part of the parity gate).
+GUI verification of the flipped installed build is recorded in the run
+handoff that accompanies this entry; anything found wanting there is a
+follow-up issue, not a silent claim.
