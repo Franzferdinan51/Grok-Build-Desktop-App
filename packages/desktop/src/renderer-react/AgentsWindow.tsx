@@ -28,6 +28,7 @@ import { cleanSessionTitle, firstLinePreview, formatUsage, parsePlanEntries, par
 import { middleTruncate, relativeTime } from "./status-format"
 import { buildThreadFromLive } from "./thread-persist"
 import { groupTranscript, groupClosedTitle, groupRunningTitle, formatTurnDuration } from "./transcript-groups"
+import { createLogCoalescer, type LogCoalescer } from "./stream-coalesce"
 import { activeWorkspaceProject } from "./project-select"
 import { applyMention, filterMentionFiles, findMentionQuery, type MentionQuery } from "./composer-mentions"
 
@@ -182,6 +183,32 @@ function LogCard({ log }: { log: LogEntry }) {
 }
 
 /**
+ * One append into the live transcript, as a pure transform so the
+ * frame coalescer can apply a whole batch in a single state write:
+ * text/thought chunks concatenate onto the previous entry of the
+ * same kind; consecutive identical tool calls aggregate into one
+ * counted row.
+ */
+function applyLogAppend(msgs: LiveMsg[], log: LogEntry): LiveMsg[] {
+  const next = [...msgs]
+  const last = next[next.length - 1]
+  if (!last || last.role !== "assistant") return msgs
+  const logs = [...last.logs]
+  const prev = logs[logs.length - 1]
+  if (prev && prev.kind === log.kind && (log.kind === "text" || log.kind === "thought")) {
+    logs[logs.length - 1] = { kind: log.kind, content: prev.content + log.content }
+  } else if (prev && log.kind === "tool" && prev.kind === "tool") {
+    const a = summarizeToolUpdate(prev.content)
+    const b = summarizeToolUpdate(log.content)
+    if (a && b && a.name === b.name && a.target === b.target) {
+      logs[logs.length - 1] = { ...prev, repeat: (prev.repeat ?? 1) + 1 }
+    } else logs.push(log)
+  } else logs.push(log)
+  next[next.length - 1] = { ...last, logs }
+  return next
+}
+
+/**
  * AssistantBody — DSH reading model (study patterns P1/P2): the
  * turn's reasoning + tool calls fold into process groups with
  * generated activity summaries; replies, plans, usage and errors
@@ -281,6 +308,28 @@ export function AgentsWindow() {
   const setLiveBoth = (msgs: LiveMsg[]) => { liveRef.current = msgs; setLive(msgs) }
   const setQueueBoth = (q: string[]) => { queueRef.current = q; setQueue(q) }
 
+  // Frame-coalesced publication for streaming chunks (P5): ACP can
+  // deliver many chunks per frame; the transcript state should move
+  // once per frame, not once per chunk. Structural updates bypass
+  // the buffer or flush it first (see the end/error/persist paths).
+  const coalescerRef = useRef<LogCoalescer<LogEntry> | null>(null)
+  if (!coalescerRef.current) {
+    coalescerRef.current = createLogCoalescer<LogEntry>(
+      (items) => {
+        let msgs = liveRef.current
+        for (const item of items) msgs = applyLogAppend(msgs, item)
+        if (msgs !== liveRef.current) setLiveBoth(msgs)
+      },
+      (cb) => {
+        const id = requestAnimationFrame(() => cb())
+        return () => cancelAnimationFrame(id)
+      },
+    )
+  }
+  const streamAppend = useCallback((log: LogEntry) => {
+    coalescerRef.current?.push(log)
+  }, [])
+
   const refreshSummaries = useCallback(async () => {
     try { setSummaries(await window.api.conversations.summaries()) } catch { /* best effort */ }
   }, [])
@@ -330,30 +379,15 @@ export function AgentsWindow() {
   }, [])
 
   const appendLog = useCallback((log: LogEntry) => {
-    const msgs = [...liveRef.current]
-    const last = msgs[msgs.length - 1]
-    if (!last || last.role !== "assistant") return
-    const logs = [...last.logs]
-    const prev = logs[logs.length - 1]
-    if (prev && prev.kind === log.kind && (log.kind === "text" || log.kind === "thought")) {
-      logs[logs.length - 1] = { kind: log.kind, content: prev.content + log.content }
-    } else if (prev && log.kind === "tool" && prev.kind === "tool") {
-      // Consecutive identical tool calls aggregate into one counted row
-      // instead of a wall of duplicate cards (UX redesign).
-      const a = summarizeToolUpdate(prev.content)
-      const b = summarizeToolUpdate(log.content)
-      if (a && b && a.name === b.name && a.target === b.target) {
-        logs[logs.length - 1] = { ...prev, repeat: (prev.repeat ?? 1) + 1 }
-      } else logs.push(log)
-    } else logs.push(log)
-    msgs[msgs.length - 1] = { ...last, logs }
-    setLiveBoth(msgs)
+    setLiveBoth(applyLogAppend(liveRef.current, log))
   }, [])
 
   // Persist the finished run into the shared conversation store so it
   // appears in the sessions browser (same store the Solid UI uses).
   const persistRun = useCallback(async () => {
     if (!workspace) return
+    // The saved thread must include every streamed chunk (P5).
+    coalescerRef.current?.flushNow()
     const built = buildThreadFromLive({
       id: threadRef.current?.id ?? crypto.randomUUID(),
       existing: threadRef.current,
@@ -384,6 +418,7 @@ export function AgentsWindow() {
     try {
       await window.api.backend.run({ prompt, cwd: workspace, threadId: threadRef.current?.id, model: model || undefined, transport: "acp" })
     } catch (e) {
+      coalescerRef.current?.flushNow()
       appendLog({ kind: "error", content: e instanceof Error ? e.message : String(e) })
     } finally {
       await persistRun()
@@ -395,17 +430,20 @@ export function AgentsWindow() {
     const offEvent = window.api.backend.onEvent((event: BackendEvent) => {
       if (typeof event.runId === "string" && event.runId) currentRunRef.current = event.runId
       const type = event.type
-      if (type === "text" && typeof event.data === "string") appendLog({ kind: "text", content: event.data })
-      else if (type === "thought" && typeof event.data === "string") appendLog({ kind: "thought", content: event.data })
-      else if (type === "phase") appendLog({ kind: "phase", content: `${event.phase ?? ""} ${typeof event.data === "string" ? event.data : ""}`.trim() })
-      else if (type === "plan") appendLog({ kind: "plan", content: JSON.stringify((event as { entries?: unknown }).entries ?? event) })
-      else if (type === "tool-update") appendLog({ kind: "tool", content: JSON.stringify((event as { update?: unknown }).update ?? event) })
+      if (type === "text" && typeof event.data === "string") streamAppend({ kind: "text", content: event.data })
+      else if (type === "thought" && typeof event.data === "string") streamAppend({ kind: "thought", content: event.data })
+      else if (type === "phase") streamAppend({ kind: "phase", content: `${event.phase ?? ""} ${typeof event.data === "string" ? event.data : ""}`.trim() })
+      else if (type === "plan") streamAppend({ kind: "plan", content: JSON.stringify((event as { entries?: unknown }).entries ?? event) })
+      else if (type === "tool-update") streamAppend({ kind: "tool", content: JSON.stringify((event as { update?: unknown }).update ?? event) })
       else if (type === "usage") {
         const u = JSON.stringify(event.usage ?? event)
         setUsage(u)
         appendLog({ kind: "usage", content: u })
       } else if (type === "error") appendLog({ kind: "error", content: event.message ?? "run error" })
       else if (type === "end") {
+        // Everything streamed must be in state before the turn
+        // footer stamps and the queue drains (P5 ordering rule).
+        coalescerRef.current?.flushNow()
         if (event.sessionId) { sessionRef.current = event.sessionId; setSessionId(event.sessionId) }
         runningRef.current = false
         setRunning(false)
@@ -423,8 +461,8 @@ export function AgentsWindow() {
       }
     })
     const offPerm = window.api.backend.onPermissionRequest((req) => setPermission(req))
-    return () => { offEvent(); offPerm() }
-  }, [appendLog, refreshSummaries, send])
+    return () => { offEvent(); offPerm(); coalescerRef.current?.cancelPending() }
+  }, [appendLog, streamAppend, refreshSummaries, send])
 
   const refreshMention = useCallback(async (value: string, caret: number) => {
     const found = findMentionQuery(value, caret)
