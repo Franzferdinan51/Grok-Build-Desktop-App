@@ -29,6 +29,7 @@ import { middleTruncate, relativeTime } from "./status-format"
 import { buildThreadFromLive } from "./thread-persist"
 import { groupTranscript, groupClosedTitle, groupRunningTitle, formatTurnDuration } from "./transcript-groups"
 import { createLogCoalescer, type LogCoalescer } from "./stream-coalesce"
+import { contextPressure } from "./context-pressure"
 import { activeWorkspaceProject } from "./project-select"
 import { applyMention, filterMentionFiles, findMentionQuery, type MentionQuery } from "./composer-mentions"
 
@@ -561,6 +562,12 @@ export function AgentsWindow() {
     )
   }, [summaries, sessionQuery])
   const usageInfo = useMemo(() => (usage ? parseUsage(usage) : null), [usage])
+  // Context pressure (P8): last measured prompt vs the selected
+  // model's window — null (meter hidden) when either is unknown.
+  const pressure = useMemo(
+    () => contextPressure(usageInfo, model ? modelInfo.get(model)?.contextLength : undefined),
+    [usageInfo, model, modelInfo],
+  )
 
   const transcript = live
   const virtualizer = useVirtualizer({
@@ -817,6 +824,24 @@ export function AgentsWindow() {
               {usageInfo ? (
                 <MetadataListItem label="Last usage">
                   <Text>{formatUsage(usageInfo)}</Text>
+                </MetadataListItem>
+              ) : null}
+              {pressure ? (
+                <MetadataListItem label="Context">
+                  <div className="context-meter">
+                    <div className="context-meter-bar" role="img" aria-label={`Last prompt used ${Math.round(pressure.ratio * 100)} percent of the context window`}>
+                      <div
+                        className="context-meter-fill"
+                        style={{
+                          width: `${Math.max(2, Math.round(pressure.ratio * 100))}%`,
+                          ...(pressure.ratio >= 0.85 ? { background: "var(--color-text-danger, #e5534b)" } : {}),
+                        }}
+                      />
+                    </div>
+                    <Text type="supporting">
+                      {`${pressure.lastPromptTokens.toLocaleString()} of ${pressure.contextWindow.toLocaleString()} tokens · last prompt`}
+                    </Text>
+                  </div>
                 </MetadataListItem>
               ) : null}
             </MetadataList>

@@ -95,6 +95,10 @@
   .turn-footer { font-variant-numeric: tabular-nums; }
   .turn-live { display: flex; align-items: center; gap: 8px; font-size: 13px; opacity: 0.85; font-variant-numeric: tabular-nums; }
   .work-details-label { display: inline-flex; align-items: center; gap: 6px; }
+  /* Context pressure meter (P8). */
+  .context-meter { display: flex; flex-direction: column; gap: 4px; }
+  .context-meter-bar { height: 6px; border-radius: 3px; background: var(--color-background-muted, #2a2f3d); overflow: hidden; }
+  .context-meter-fill { height: 100%; border-radius: 3px; background: var(--color-text-accent, #58a6ff); }
   .agents-empty .empty-actions { pointer-events: auto; }
   /* UX redesign (data panels): master-detail lists + compact rows. */
   .runs-layout { display: grid; grid-template-columns: minmax(280px, 380px) 1fr; gap: 16px; align-items: start; }
