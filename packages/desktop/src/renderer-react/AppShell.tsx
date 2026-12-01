@@ -118,7 +118,7 @@ export function AppShell() {
   const SettingsIcon = SETTINGS_SECTION.icon
 
   return (
-    <div className="shell">
+    <div className={sidebarOpen ? "shell shell-nav-open" : "shell"}>
       <div className="shell-nav">
         <SideNav
           collapsible={{
@@ -129,12 +129,19 @@ export function AppShell() {
           }}
           header={<SideNavHeading heading="Grok Build" />}
           footer={
-            <SideNavItem
+            <>
+              {sidebarOpen ? (
+                <div className="side-hints">
+                  <Text type="supporting">⌘K palette · ⌘B sidebar</Text>
+                </div>
+              ) : null}
+              <SideNavItem
               label={SETTINGS_SECTION.label}
               icon={<SettingsIcon size={18} />}
               isSelected={section === "settings"}
               onClick={() => setSection("settings")}
-            />
+              />
+            </>
           }
         >
           {SECTION_GROUPS.map((group) => (
