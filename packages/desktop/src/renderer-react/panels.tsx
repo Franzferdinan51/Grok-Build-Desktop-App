@@ -13,6 +13,12 @@ import { Switch } from "@astryxdesign/core/Switch"
 import { formatSeen, rendererTokenAfterSubmit, telegramPhaseLabel } from "./telegram"
 import { SECTIONS } from "./sections"
 import { notify, useShell, type SectionId, type ThemeMode } from "./store"
+import {
+  draftsFromProviders, isCustomProviderId, moaReferenceSlot, moaStoreWrites,
+  MOA_CANDIDATE_COUNTS, MOA_EFFORTS, MOA_STORE_KEYS, normalizeMoaSettings,
+  providerSettingsPayload, secretDraftsAfterSubmit, secretSavePayload,
+  validateCustomProvider, validateProviderSettings, type MoaSettings,
+} from "./provider-moa-settings"
 export { BrowserPanel } from "./BrowserPanel"
 
 export function PlaceholderPanel({ section }: { section: SectionId }) {
@@ -428,16 +434,121 @@ export function SettingsPanel() {
   const [providers, setProviders] = useState<Awaited<ReturnType<typeof window.api.providerSecrets.list>> | null>(null)
   const [studio, setStudio] = useState<Awaited<ReturnType<typeof window.api.localStudio.status>> | null>(null)
   const [appVersion, setAppVersion] = useState<string | null>(null)
+  const [endpointDrafts, setEndpointDrafts] = useState<Record<string, string>>({})
+  const [modelDrafts, setModelDrafts] = useState<Record<string, string>>({})
+  const [secretDrafts, setSecretDrafts] = useState<Record<string, string>>({})
+  const [providerErrors, setProviderErrors] = useState<Record<string, string>>({})
+  const [customName, setCustomName] = useState("")
+  const [customURL, setCustomURL] = useState("")
+  const [customModel, setCustomModel] = useState("")
+  const [customError, setCustomError] = useState<string | null>(null)
+  const [moa, setMoa] = useState<MoaSettings | null>(null)
+  const [moaError, setMoaError] = useState<string | null>(null)
+  const [catalogModels, setCatalogModels] = useState<string[]>([])
+
+  const reloadProviders = useCallback(async () => {
+    const list = await window.api.providerSecrets.list()
+    setProviders(list)
+    const drafts = draftsFromProviders(list)
+    setEndpointDrafts(drafts.endpointDrafts)
+    setModelDrafts(drafts.modelDrafts)
+    return list
+  }, [])
 
   useEffect(() => {
     let live = true
     window.api.backend.status().then((v) => { if (live) setBackend(v) }).catch(() => {})
     window.api.backend.checkUpdate().then((v) => { if (live) setUpdate(v) }).catch(() => {})
-    window.api.providerSecrets.list().then((v) => { if (live) setProviders(v) }).catch(() => { if (live) setProviders([]) })
+    reloadProviders().catch(() => { if (live) setProviders([]) })
     window.api.localStudio.status().then((v) => { if (live) setStudio(v) }).catch(() => {})
     window.api.app.getVersion().then((v) => { if (live) setAppVersion(v) }).catch(() => {})
+    void (async () => {
+      try {
+        const catalog = await window.api.backend.models()
+        if (!live) return
+        setCatalogModels(catalog.models)
+        const get = <T,>(key: string) => window.api.store.get<T>(key).catch(() => undefined)
+        const raw = {
+          enabled: await get<boolean>(MOA_STORE_KEYS.enabled),
+          candidates: await get<number>(MOA_STORE_KEYS.candidates),
+          referenceModels: await get<string[]>(MOA_STORE_KEYS.referenceModels),
+          aggregatorModel: await get<string>(MOA_STORE_KEYS.aggregatorModel),
+          referenceEffort: await get<string>(MOA_STORE_KEYS.referenceEffort),
+          aggregatorEffort: await get<string>(MOA_STORE_KEYS.aggregatorEffort),
+          referenceTokenBudget: await get<number>(MOA_STORE_KEYS.referenceTokenBudget),
+        }
+        if (live) setMoa(normalizeMoaSettings(raw, catalog.defaultModel || catalog.models[0] || ""))
+      } catch { if (live) setMoa(normalizeMoaSettings({})) }
+    })()
     return () => { live = false }
-  }, [])
+  }, [reloadProviders])
+
+  const providerFail = (id: string, e: unknown) =>
+    setProviderErrors((old) => ({ ...old, [id]: e instanceof Error ? e.message : String(e) }))
+
+  const saveSecret = async (id: string) => {
+    const payload = secretSavePayload(secretDrafts, id)
+    if (!payload) return
+    try {
+      await window.api.providerSecrets.save(payload.id, payload.value)
+      // The draft is cleared only after main accepted the secret, so the
+      // value never lingers in renderer state (Telegram-token discipline).
+      setSecretDrafts((old) => secretDraftsAfterSubmit(old, id))
+      setProviderErrors((old) => ({ ...old, [id]: "" }))
+      await reloadProviders()
+    } catch (e) { providerFail(id, e) }
+  }
+
+  const saveProviderSettings = async (id: string) => {
+    const payload = providerSettingsPayload(endpointDrafts, modelDrafts, id)
+    const invalid = validateProviderSettings(payload.baseUrl, payload.modelId)
+    if (invalid) { setProviderErrors((old) => ({ ...old, [id]: invalid })); return }
+    try {
+      await window.api.providerSecrets.saveSettings(payload.id, payload.baseUrl, payload.modelId)
+      setProviderErrors((old) => ({ ...old, [id]: "" }))
+      await reloadProviders()
+    } catch (e) { providerFail(id, e) }
+  }
+
+  const removeSecret = async (id: string) => {
+    try {
+      await window.api.providerSecrets.remove(id)
+      setProviderErrors((old) => ({ ...old, [id]: "" }))
+      await reloadProviders()
+    } catch (e) { providerFail(id, e) }
+  }
+
+  const removeProvider = async (id: string) => {
+    try {
+      await window.api.providers.remove(id)
+      setProviderErrors((old) => ({ ...old, [id]: "" }))
+      await reloadProviders()
+    } catch (e) { providerFail(id, e) }
+  }
+
+  const addProvider = async () => {
+    const check = validateCustomProvider({ label: customName, baseUrl: customURL, modelId: customModel })
+    if (!check.ok) { setCustomError(check.error); return }
+    try {
+      await window.api.providers.add(check.payload.label, check.payload.baseUrl, check.payload.modelId)
+      setCustomName(""); setCustomURL(""); setCustomModel(""); setCustomError(null)
+      await reloadProviders()
+    } catch (e) { setCustomError(e instanceof Error ? e.message : String(e)) }
+  }
+
+  const saveMoa = async (next: MoaSettings) => {
+    setMoa(next)
+    try {
+      await Promise.all(moaStoreWrites(next).map(([key, value]) => window.api.store.set(key, value)))
+      setMoaError(null)
+    } catch (e) { setMoaError(e instanceof Error ? e.message : String(e)) }
+  }
+
+  const modelChoices = Array.from(new Set([
+    ...catalogModels,
+    ...(providers ?? []).map((p) => p.modelId).filter(Boolean),
+    ...(moa ? [moa.aggregatorModel, ...moa.referenceModels] : []),
+  ].filter(Boolean)))
 
   const kv = (label: string, value: string) => (
     <HStack key={label} gap={2}>
@@ -471,16 +582,87 @@ export function SettingsPanel() {
         <Text type="supporting">Display only. The binary is resolved grok-local-first (GROK_LOCAL_PATH, then ~/.local/bin, then PATH); changing the override stays a classic-view / environment action in this phase. The fork updater is grok-local update --check \u2014 never the upstream xAI installer.</Text>
       </VStack>
       <VStack gap={2}>
-        <Heading level={2}>Providers & endpoints (read-only)</Heading>
-        {providers === null ? <Text>Loading\u2026</Text> : providers.length === 0 ? <Text type="supporting">No providers configured.</Text> :
+        <Heading level={2}>Providers & API keys</Heading>
+        <Text type="supporting">Same surface as the classic Accounts tab, on the same IPC. Secret values are never returned to the renderer — the list carries a configured boolean, not the key — and a saved key is stored by the main process with OS credential encryption. The password field is transient state and is cleared as soon as a save succeeds.</Text>
+        {providers === null ? <Text>Loading…</Text> : providers.length === 0 ? <Text type="supporting">No providers configured.</Text> :
           providers.map((pr) => (
             <Card key={pr.id} padding={3}>
-              <Text weight="semibold">{pr.label}</Text>{" "}
-              <Text type="supporting">{pr.baseUrl}{pr.modelId ? ` \u00b7 ${pr.modelId}` : ""} \u00b7 key {pr.configured ? "saved" : "not saved"}</Text>
+              <VStack gap={2}>
+                <HStack gap={2} align="center">
+                  <Text weight="semibold">{pr.label}</Text>
+                  <Text type="supporting">{pr.envKey} · key {pr.configured ? "saved" : "not saved"}</Text>
+                </HStack>
+                <TextInput label="Base URL" value={endpointDrafts[pr.id] ?? ""} onChange={(v) => setEndpointDrafts((old) => ({ ...old, [pr.id]: v }))} />
+                <TextInput label="Model ID" value={modelDrafts[pr.id] ?? ""} onChange={(v) => setModelDrafts((old) => ({ ...old, [pr.id]: v }))} />
+                <HStack gap={2}>
+                  <Button label="Save endpoint" variant="secondary" onClick={() => void saveProviderSettings(pr.id)} />
+                </HStack>
+                <TextInput type="password" label={pr.configured ? "Replace API key" : "API key"} value={secretDrafts[pr.id] ?? ""} onChange={(v) => setSecretDrafts((old) => ({ ...old, [pr.id]: v }))} />
+                <HStack gap={2}>
+                  <Button label="Save key" variant="primary" isDisabled={!secretDrafts[pr.id]?.trim()} onClick={() => void saveSecret(pr.id)} />
+                  {pr.configured ? <Button label="Remove key" variant="secondary" onClick={() => void removeSecret(pr.id)} /> : null}
+                  {isCustomProviderId(pr.id) ? <Button label="Delete provider" variant="secondary" onClick={() => void removeProvider(pr.id)} /> : null}
+                </HStack>
+                {providerErrors[pr.id] ? <Text type="supporting">{providerErrors[pr.id]}</Text> : null}
+              </VStack>
             </Card>
           ))}
-        <Text type="supporting">Endpoints and model ids only \u2014 secret values are never returned to the renderer (the list IPC carries a configured boolean, not the key). Entering or replacing a key stays in the classic view; no new secret handling was added.</Text>
-        {studio ? kv("LM Studio", `${studio.lmStudio.baseUrl} \u00b7 ${studio.lmStudio.loaded} loaded / ${studio.lmStudio.total} models`) : null}
+        {studio ? kv("LM Studio", `${studio.lmStudio.baseUrl} · ${studio.lmStudio.loaded} loaded / ${studio.lmStudio.total} models`) : null}
+        <Card padding={3}>
+          <VStack gap={2}>
+            <Heading level={3}>Add another OpenAI-compatible provider</Heading>
+            <TextInput label="Name" value={customName} onChange={setCustomName} />
+            <TextInput label="Base URL" value={customURL} onChange={setCustomURL} />
+            <TextInput label="Model ID" value={customModel} onChange={setCustomModel} />
+            {customError ? <Text type="supporting">{customError}</Text> : null}
+            <HStack gap={2}>
+              <Button label="Add provider" variant="primary" isDisabled={!customName.trim() || !customModel.trim()} onClick={() => void addProvider()} />
+            </HStack>
+          </VStack>
+        </Card>
+      </VStack>
+      <VStack gap={2}>
+        <Heading level={2}>Mixture of Agents</Heading>
+        <Text type="supporting">Parallel advisors with one tool-enabled acting aggregator — the classic Advanced-tab form, persisted to the same moa.* store keys both shells read at run time. Advisors remain private and read-only.</Text>
+        {moa === null ? <Text>Loading…</Text> : (
+          <Card padding={3}>
+            <VStack gap={2}>
+              <Switch label="Enable Mixture of Agents" value={moa.enabled} onChange={(v) => void saveMoa({ ...moa, enabled: v })} />
+              <Text type="supporting">Reference agents</Text>
+              <select className="composer-select" aria-label="Reference agents" value={moa.candidates} disabled={!moa.enabled} onChange={(e) => void saveMoa({ ...moa, candidates: Number(e.target.value) })}>
+                {MOA_CANDIDATE_COUNTS.map((count) => <option key={count} value={count}>{count}</option>)}
+              </select>
+              {Array.from({ length: moa.candidates }, (_, i) => (
+                <HStack key={i} gap={2} align="center">
+                  <Text type="supporting">{`Reference ${i + 1}`}</Text>
+                  <select className="composer-select" aria-label={`Reference ${i + 1}`} value={moa.referenceModels[i] ?? ""} disabled={!moa.enabled} onChange={(e) => void saveMoa({ ...moa, referenceModels: moaReferenceSlot(moa, i, e.target.value) })}>
+                    <option value="">Grok Build default</option>
+                    {modelChoices.map((m) => <option key={m} value={m}>{m}</option>)}
+                  </select>
+                </HStack>
+              ))}
+              <HStack gap={2} align="center">
+                <Text type="supporting">Aggregator · acting model</Text>
+                <select className="composer-select" aria-label="Aggregator model" value={moa.aggregatorModel} disabled={!moa.enabled} onChange={(e) => void saveMoa({ ...moa, aggregatorModel: e.target.value })}>
+                  <option value="">Grok Build default</option>
+                  {modelChoices.map((m) => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </HStack>
+              <HStack gap={2} align="center">
+                <Text type="supporting">Reference effort</Text>
+                <select className="composer-select" aria-label="Reference effort" value={moa.referenceEffort} disabled={!moa.enabled} onChange={(e) => void saveMoa({ ...moa, referenceEffort: e.target.value as MoaSettings["referenceEffort"] })}>
+                  {MOA_EFFORTS.map((effort) => <option key={effort} value={effort}>{effort}</option>)}
+                </select>
+                <Text type="supporting">Aggregator effort</Text>
+                <select className="composer-select" aria-label="Aggregator effort" value={moa.aggregatorEffort} disabled={!moa.enabled} onChange={(e) => void saveMoa({ ...moa, aggregatorEffort: e.target.value as MoaSettings["aggregatorEffort"] })}>
+                  {MOA_EFFORTS.map((effort) => <option key={effort} value={effort}>{effort}</option>)}
+                </select>
+              </HStack>
+              <NumberInput label="Advisor budget (tokens · default 600)" value={moa.referenceTokenBudget} onChange={(v) => void saveMoa({ ...moa, referenceTokenBudget: v })} />
+              {moaError ? <Text type="supporting">{moaError}</Text> : null}
+            </VStack>
+          </Card>
+        )}
       </VStack>
       <VStack gap={2}>
         <Heading level={2}>App</Heading>
@@ -491,9 +673,10 @@ export function SettingsPanel() {
         <Heading level={2}>Still in the classic view</Heading>
         <Text type="supporting">
           These settings have no safe read/write path in the React shell yet and remain in the classic (Solid) UI \u2014 listed
-          honestly rather than half-migrated: provider key entry;
-          run defaults (transport, permission mode, allow/deny/tool lists); MoA presets; schedule creation;
+          honestly rather than half-migrated:
+          run defaults (transport, permission mode, allow/deny/tool lists); schedule creation;
           memory paths and embedding choice; host-control scripts. Nothing here is duplicated \u2014 one home per setting.
+          Provider key entry, provider endpoints, custom providers and the MoA form above are at parity with the classic UI.
         </Text>
       </VStack>
     </VStack>
