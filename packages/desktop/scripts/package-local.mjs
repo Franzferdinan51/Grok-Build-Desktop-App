@@ -10,6 +10,7 @@ import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { dirname, join, resolve } from "node:path"
 import { mkdirSync, rmSync, existsSync, cpSync, readFileSync, writeFileSync, renameSync } from "node:fs"
+import { resolveRuntimePackageDir } from "./resolve-runtime-dep.mjs"
 
 const require = createRequire(join(resolve(dirname(fileURLToPath(import.meta.url)), ".."), "package.json"))
 const { build: esbuild } = require(require.resolve("esbuild", { paths: [dirname(require.resolve("vite"))] }))
@@ -153,8 +154,11 @@ console.log("Copying external runtime packages (playwright, node-pty)\u2026")
 const appNodeModules = join(appDir, "node_modules")
 mkdirSync(appNodeModules, { recursive: true })
 for (const dep of ["playwright", "playwright-core", "node-pty"]) {
-  const depPkgJson = require.resolve(`${dep}/package.json`, { paths: [root] })
-  cpSync(dirname(depPkgJson), join(appNodeModules, dep), { recursive: true, dereference: true })
+  // playwright-core is a transitive dep (of playwright), not a direct dep
+  // of this package — under pnpm's isolated layout a plain require.resolve
+  // from here cannot find it. resolveRuntimePackageDir falls back through
+  // the anchor package that carries it.
+  cpSync(resolveRuntimePackageDir(dep, root), join(appNodeModules, dep), { recursive: true, dereference: true })
 }
 
 
