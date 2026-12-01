@@ -12,51 +12,24 @@
 
   .shell {
     display: grid;
-    grid-template-columns: auto auto 1fr;
+    grid-template-columns: auto 1fr;
     grid-template-rows: 1fr auto;
     grid-template-areas:
-      "rail sidebar main"
-      "rail sidebar status";
+      "nav main"
+      "nav status";
     height: 100%;
     background: var(--color-background-body, #0d0f14);
   }
-  .rail {
-    grid-area: rail;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 8px 6px;
-    background: var(--color-background-surface, #101218);
-    overflow-y: auto;
+  /* The Astryx SideNav is the single navigation surface (UX redesign);
+     it sizes itself (labelled / collapsed icon rail). */
+  .shell-nav { grid-area: nav; display: flex; min-height: 0; }
+  .shell-nav > * { flex: 1; min-height: 0; }
+  .status-run {
+    display: inline-flex; gap: 6px; align-items: center;
+    border: none; background: transparent; color: inherit;
+    cursor: pointer; padding: 2px 6px; border-radius: 6px;
   }
-  .rail-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 36px;
-    height: 36px;
-    border: none;
-    border-radius: 8px;
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-    opacity: 0.65;
-  }
-  .rail-btn:hover { opacity: 1; background: var(--color-background-muted, #1d2230); }
-  .rail-btn-active { opacity: 1; background: var(--color-background-muted, #1d2230); }
-  .rail-menu-btn { flex: none; }
-  .rail-sep { flex: none; height: 1px; margin: 2px 4px 6px; background: var(--color-background-muted, #2a2f3d); }
-  .sidebar {
-    grid-area: sidebar;
-    width: 220px;
-    padding: 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    background: var(--color-background-surface, #101218);
-    overflow-y: auto;
-  }
-  .sidebar-nav { display: flex; flex-direction: column; gap: 2px; }
+  .status-run:hover { background: var(--color-background-muted, #1d2230); }
   .side-item {
     text-align: left;
     border: none;
@@ -67,12 +40,6 @@
     cursor: pointer;
   }
   .side-item:hover, .side-item-active { background: var(--color-background-muted, #1d2230); }
-  .side-item-static { padding: 3px 8px; display: flex; gap: 6px; align-items: baseline; }
-  .side-project { display: flex; align-items: baseline; gap: 2px; border-radius: 6px; }
-  .side-project-active { background: var(--color-background-muted, #1d2230); }
-  .side-project-main { flex: 1; min-width: 0; display: flex; gap: 6px; align-items: baseline; text-align: left; border: none; border-radius: 6px; padding: 3px 8px; background: transparent; color: inherit; cursor: pointer; }
-  .side-project-main:hover { background: var(--color-background-muted, #1d2230); }
-  .side-project-missing { font-size: 11px; color: #e0a23c; border: 1px solid #e0a23c; border-radius: 999px; padding: 0 6px; white-space: nowrap; }
   .side-project-remove { border: none; background: transparent; color: inherit; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
   .side-project-remove:hover { background: var(--color-background-muted, #1d2230); }
   .shell-main { grid-area: main; overflow-y: auto; min-width: 0; }
@@ -83,49 +50,6 @@
     white-space: nowrap;
     overflow: hidden;
   }
-  .palette-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.45);
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
-    padding-top: 12vh;
-    z-index: 50;
-  }
-  .palette {
-    width: min(560px, 90vw);
-    max-height: 60vh;
-    overflow-y: auto;
-    border-radius: 12px;
-    padding: 10px;
-    background: var(--color-background-popover, #16181d);
-    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
-  }
-  .palette-input {
-    width: 100%;
-    box-sizing: border-box;
-    padding: 8px 10px;
-    margin-bottom: 8px;
-    border-radius: 8px;
-    border: 1px solid var(--color-background-muted, #2a2f3d);
-    background: transparent;
-    color: inherit;
-    font-size: 14px;
-  }
-  .palette-item {
-    display: flex;
-    justify-content: space-between;
-    width: 100%;
-    text-align: left;
-    border: none;
-    border-radius: 6px;
-    padding: 6px 8px;
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-  }
-  .palette-item:hover { background: var(--color-background-muted, #1d2230); }
   .toast-hub {
     position: fixed;
     right: 16px;
@@ -223,11 +147,9 @@
   @media (max-width: 900px) { .agents-inspector { display: none; } .agents-grid { grid-template-columns: 200px 1fr; } }
   :focus-visible { outline: 2px solid var(--color-border-focus, #8da6ff); outline-offset: 1px; }
   @media (max-width: 760px) {
-    /* Narrow: the sidebar leaves the grid. The shell auto-collapses it
-       (sidebar-state.ts); when opened from the hamburger it renders as a
-       drawer over the content, next to the rail. */
-    .sidebar { position: fixed; left: 48px; top: 0; bottom: 0; z-index: 60; box-shadow: 8px 0 24px rgba(0, 0, 0, 0.35); }
-    .shell { grid-template-columns: auto 1fr; grid-template-areas: "rail main" "rail status"; }
+    /* Narrow: the shell auto-collapses the SideNav to its icon rail
+       (sidebar-state.ts); the grid already reserves just its column. */
+    .shell { grid-template-columns: auto 1fr; grid-template-areas: "nav main" "nav status"; }
   }
   /* Browser Agent parity (Phase 9): webview workbench + chat. */
   .browser-react { display: flex; gap: 12px; height: 660px; min-height: 0; }

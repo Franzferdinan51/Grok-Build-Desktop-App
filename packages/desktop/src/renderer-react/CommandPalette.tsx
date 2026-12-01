@@ -1,71 +1,85 @@
-import { useEffect, useMemo, useRef, useState } from "react"
-import { VStack } from "@astryxdesign/core/VStack"
+import { useMemo } from "react"
+import { CommandPalette as AstryxCommandPalette } from "@astryxdesign/core/CommandPalette"
+import { createStaticSource, type SearchableItem } from "@astryxdesign/core/Typeahead"
+import { HStack } from "@astryxdesign/core/HStack"
 import { Text } from "@astryxdesign/core/Text"
 import { SECTIONS } from "./sections"
 import { useShell, type ThemeMode } from "./store"
 
-type Action = { id: string; label: string; hint?: string; run: () => void }
+type PaletteAux = { group: string; icon: React.ReactNode }
+type PaletteItem = SearchableItem<PaletteAux> & { run: () => void }
 
+/**
+ * ⌘K palette on the Astryx CommandPalette (UX redesign): grouped
+ * results (Go to / Actions / Theme), no result cap silently dropping
+ * destinations (the old hand-rolled list sliced at 12 and cut
+ * Settings out entirely), and no developer bookkeeping as hints
+ * (the old list badged every row with its migration "Phase N").
+ */
 export function CommandPalette() {
   const open = useShell((s) => s.paletteOpen)
   const setOpen = useShell((s) => s.setPaletteOpen)
   const setSection = useShell((s) => s.setSection)
   const setThemeMode = useShell((s) => s.setThemeMode)
-  const [query, setQuery] = useState("")
-  const inputRef = useRef<HTMLInputElement>(null)
+  const requestNewChat = useShell((s) => s.requestNewChat)
 
-  useEffect(() => {
-    if (open) {
-      setQuery("")
-      setTimeout(() => inputRef.current?.focus(), 0)
-    }
-  }, [open ])
-
-  const actions = useMemo<Action[]>(() => {
-    const nav: Action[] = SECTIONS.map((s) => ({
-      id: `nav-${s.id}`,
-      label: `Go to ${s.label}`,
-      hint: s.phase,
-      run: () => setSection(s.id),
-    }))
-    const themes: Action[] = (["system", "light", "dark"] as ThemeMode[]).map((m) => ({
+  const items = useMemo<PaletteItem[]>(() => {
+    const nav: PaletteItem[] = SECTIONS.map((s) => {
+      const Icon = s.icon
+      return {
+        id: `nav-${s.id}`,
+        label: s.label,
+        auxiliaryData: { group: "Go to", icon: <Icon size={16} /> },
+        run: () => setSection(s.id),
+      }
+    })
+    const actions: PaletteItem[] = [
+      {
+        id: "action-new-chat",
+        label: "New chat",
+        auxiliaryData: { group: "Actions", icon: null },
+        run: () => requestNewChat(),
+      },
+      {
+        id: "action-health",
+        label: "Check app health",
+        auxiliaryData: { group: "Actions", icon: null },
+        run: () => setSection("settings"),
+      },
+    ]
+    const themes: PaletteItem[] = (["system", "light", "dark"] as ThemeMode[]).map((m) => ({
       id: `theme-${m}`,
       label: `Theme: ${m}`,
+      auxiliaryData: { group: "Theme", icon: null },
       run: () => setThemeMode(m),
     }))
-    return [...nav, ...themes]
-  }, [setSection, setThemeMode])
+    return [...nav, ...actions, ...themes]
+  }, [setSection, setThemeMode, requestNewChat])
 
-  const filtered = actions.filter((a) => a.label.toLowerCase().includes(query.toLowerCase()))
+  const source = useMemo(
+    () => createStaticSource(items, { keywords: (item) => [item.auxiliaryData?.group ?? ""] }),
+    [items],
+  )
+  const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items])
+
   if (!open) return null
-
   return (
-    <div className="palette-backdrop" onClick={() => setOpen(false)}>
-      <div className="palette" role="dialog" aria-label="Command palette" onClick={(e) => e.stopPropagation()}>
-        <input
-          ref={inputRef}
-          className="palette-input"
-          placeholder="Type a command or section…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") setOpen(false)
-            if (e.key === "Enter" && filtered[0]) {
-              filtered[0].run()
-              setOpen(false)
-            }
-          }}
-        />
-        <VStack gap={0}>
-          {filtered.slice(0, 12).map((a) => (
-            <button key={a.id} className="palette-item" onClick={() => { a.run(); setOpen(false) }}>
-              <Text>{a.label}</Text>
-              {a.hint ? <Text type="supporting">{a.hint}</Text> : null}
-            </button>
-          ))}
-          {filtered.length === 0 ? <Text type="supporting">No matches</Text> : null}
-        </VStack>
-      </div>
-    </div>
+    <AstryxCommandPalette
+      isOpen={open}
+      onOpenChange={setOpen}
+      searchSource={source}
+      label="Command palette"
+      emptySearchText="No matches"
+      onValueChange={(id) => {
+        byId.get(id)?.run()
+        setOpen(false)
+      }}
+      renderItem={(item) => (
+        <HStack gap={2} align="center">
+          {item.auxiliaryData?.icon}
+          <Text>{item.label}</Text>
+        </HStack>
+      )}
+    />
   )
 }

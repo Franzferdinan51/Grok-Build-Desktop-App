@@ -26,10 +26,7 @@ export function PlaceholderPanel({ section }: { section: SectionId }) {
   return (
     <VStack gap={3} padding={6}>
       <Heading level={1}>{def?.label}</Heading>
-      <Text type="supporting">
-        This surface migrates in {def?.phase} of the modernization program. The Solid renderer
-        (default UI) still carries it until the React shell reaches parity.
-      </Text>
+      <Text type="supporting">Nothing here yet.</Text>
     </VStack>
   )
 }

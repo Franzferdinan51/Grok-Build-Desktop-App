@@ -1,8 +1,10 @@
-import { useEffect, useReducer, useState, lazy, Suspense } from "react"
-import { Menu } from "lucide-react"
+import { useEffect, useReducer, lazy, Suspense } from "react"
+import { Folder, X } from "lucide-react"
 import { initialSidebarState, sidebarReducer } from "./sidebar-state"
 import { Text } from "@astryxdesign/core/Text"
-import { SECTIONS } from "./sections"
+import { Badge } from "@astryxdesign/core/Badge"
+import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav"
+import { SECTION_GROUPS, SETTINGS_SECTION } from "./sections"
 import { useShell, type SectionId } from "./store"
 import { StatusBar } from "./StatusBar"
 import { CommandPalette } from "./CommandPalette"
@@ -43,10 +45,10 @@ export function AppShell() {
   const activeProjectId = useShell((s) => s.activeProjectId)
   const setProjects = useShell((s) => s.setProjects)
   const selectProject = useShell((s) => s.selectProject)
-  // Sidebar visibility: hamburger button + Cmd+B toggle it manually;
-  // crossing into the narrow layout (<=760px, where CSS turns the sidebar
-  // into a drawer) auto-collapses it, and widening restores it — unless
-  // the user toggled it themselves (see sidebar-state.ts).
+  // Sidebar collapse: the Astryx SideNav is ONE navigation surface in
+  // two widths (labelled / icon rail) — the hamburger button, Cmd+B and
+  // the narrow-window auto-collapse all drive the same reducer state
+  // (sidebar-state.ts), and SideNav renders collapsed from it.
   const [sidebar, dispatchSidebar] = useReducer(
     sidebarReducer,
     typeof window !== "undefined" && typeof window.matchMedia === "function"
@@ -97,86 +99,86 @@ export function AppShell() {
     return () => mq.removeEventListener("change", onChange)
   }, [])
 
+  const removeMissingProject = (p: ShellProject) => {
+    void window.api.projects.remove(p.id).then(async () => {
+      const list = await window.api.projects.list()
+      setProjects(list.map((x) => ({ id: x.id, name: x.name, path: x.path, branch: x.branch, exists: x.exists })))
+      notify({ kind: "info", title: "Project removed", body: p.name })
+    }).catch(() => {})
+  }
+
+  const SettingsIcon = SETTINGS_SECTION.icon
+
   return (
     <div className="shell">
-      <nav className="rail" aria-label="Primary">
-        <button
-          className="rail-btn rail-menu-btn"
-          title="Toggle sidebar (⌘B)"
-          aria-label="Toggle sidebar"
-          aria-expanded={sidebarOpen}
-          onClick={() => dispatchSidebar("toggle")}
+      <div className="shell-nav">
+        <SideNav
+          collapsible={{
+            isCollapsed: !sidebarOpen,
+            onCollapsedChange: () => dispatchSidebar("toggle"),
+            hasButton: true,
+            buttonLabel: "Toggle sidebar (⌘B)",
+          }}
+          header={<SideNavHeading heading="Grok Build" />}
+          footer={
+            <SideNavItem
+              label={SETTINGS_SECTION.label}
+              icon={<SettingsIcon size={18} />}
+              isSelected={section === "settings"}
+              onClick={() => setSection("settings")}
+            />
+          }
         >
-          <Menu size={19} />
-        </button>
-        <div className="rail-sep" aria-hidden="true" />
-        {SECTIONS.map((s) => {
-          const Icon = s.icon
-          return (
-            <button
-              key={s.id}
-              className={`rail-btn${section === s.id ? " rail-btn-active" : ""}`}
-              title={s.label}
-              aria-label={s.label}
-              aria-current={section === s.id ? "page" : undefined}
-              onClick={() => setSection(s.id)}
-            >
-              <Icon size={19} />
-            </button>
-          )
-        })}
-      </nav>
-      {sidebarOpen ? (
-        <aside className="sidebar">
-          <Text weight="semibold">Grok Build</Text>
-          <div className="sidebar-nav">
-            {SECTIONS.map((s) => (
-              <button key={s.id} className={`side-item${section === s.id ? " side-item-active" : ""}`} onClick={() => setSection(s.id)}>
-                <Text>{s.label}</Text>
-              </button>
-            ))}
-          </div>
-          <Text type="supporting">Projects</Text>
-          <div className="sidebar-nav">
-            {projects.length === 0 ? <Text type="supporting">No projects yet</Text> : projects.map((p) => (
-              <div key={p.id} className={`side-project${p.id === activeProjectId ? " side-project-active" : ""}`}>
-                <button
-                  className="side-project-main"
-                  aria-current={p.id === activeProjectId ? "true" : undefined}
-                  title={p.exists ? p.path : `Folder missing: ${p.path}`}
-                  onClick={() => {
-                    if (!p.exists) {
-                      notify({ kind: "error", title: "Project folder is missing", body: `${p.path} no longer exists on disk. Remove it from the list or restore the folder.` })
-                      return
-                    }
-                    selectProject(p.id)
-                  }}
-                >
-                  <Text>{p.name}</Text>
-                  {p.exists
-                    ? (p.branch ? <Text type="supporting">{p.branch}</Text> : null)
-                    : <span className="side-project-missing">Missing</span>}
-                </button>
-                {!p.exists ? (
+          {SECTION_GROUPS.map((group) => (
+            <SideNavSection key={group.title} title={group.title}>
+              {group.sections.map((s) => {
+                const Icon = s.icon
+                return (
+                  <SideNavItem
+                    key={s.id}
+                    label={s.label}
+                    icon={<Icon size={18} />}
+                    isSelected={section === s.id}
+                    onClick={() => setSection(s.id)}
+                  />
+                )
+              })}
+            </SideNavSection>
+          ))}
+          <SideNavSection title="Projects">
+            {projects.length === 0 ? (
+              <SideNavItem label="No projects yet" isDisabled />
+            ) : projects.map((p) => (
+              <SideNavItem
+                key={p.id}
+                label={p.name}
+                icon={<Folder size={18} />}
+                isSelected={p.id === activeProjectId}
+                onClick={() => {
+                  if (!p.exists) {
+                    notify({ kind: "error", title: "Project folder is missing", body: `${p.path} no longer exists on disk. Remove it from the list or restore the folder.` })
+                    return
+                  }
+                  selectProject(p.id)
+                }}
+                endContent={p.exists
+                  ? (p.branch ? <Text type="supporting">{p.branch}</Text> : undefined)
+                  : <Badge variant="warning" label="Missing" />}
+                actions={!p.exists ? (
                   <button
                     className="side-project-remove"
                     aria-label={`Remove missing project ${p.name}`}
                     title="Remove from list"
-                    onClick={() => {
-                      void window.api.projects.remove(p.id).then(async () => {
-                        const list = await window.api.projects.list()
-                        setProjects(list.map((x) => ({ id: x.id, name: x.name, path: x.path, branch: x.branch, exists: x.exists })))
-                        notify({ kind: "info", title: "Project removed", body: p.name })
-                      }).catch(() => {})
-                    }}
-                  >×</button>
-                ) : null}
-              </div>
+                    onClick={() => removeMissingProject(p)}
+                  >
+                    <X size={14} />
+                  </button>
+                ) : undefined}
+              />
             ))}
-          </div>
-          <Text type="supporting">⌘K palette · ⌘B sidebar</Text>
-        </aside>
-      ) : null}
+          </SideNavSection>
+        </SideNav>
+      </div>
       <main className="shell-main">
         <Suspense fallback={<Text>Loading…</Text>}><Panel section={section} /></Suspense>
       </main>

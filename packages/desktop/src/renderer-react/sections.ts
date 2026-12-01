@@ -4,20 +4,51 @@ import {
 } from "lucide-react"
 import type { SectionId } from "./store"
 
-export type SectionDef = { id: SectionId; label: string; icon: LucideIcon; phase: string }
+export type SectionDef = { id: SectionId; label: string; icon: LucideIcon }
+export type SectionGroup = { title: string; sections: SectionDef[] }
 
-export const SECTIONS: SectionDef[] = [
-  { id: "agents", label: "Agents", icon: Bot, phase: "Phase 2" },
-  { id: "workspace", label: "Workspace", icon: FolderTree, phase: "Phase 3" },
-  { id: "terminal", label: "Terminal", icon: SquareTerminal, phase: "Phase 3" },
-  { id: "runs", label: "Runs", icon: History, phase: "Phase 4" },
-  { id: "review", label: "Review", icon: GitCompareArrows, phase: "Phase 3" },
-  { id: "skills", label: "Extensions", icon: Sparkles, phase: "Phase 4" },
-  { id: "scheduled", label: "Scheduled", icon: CalendarClock, phase: "Phase 4" },
-  { id: "runtime", label: "Runtime", icon: Cpu, phase: "Phase 4" },
-  { id: "telegram", label: "Agent", icon: Send, phase: "Phase 4" },
-  { id: "browser-agent", label: "Browser", icon: Globe, phase: "Phase 4" },
-  { id: "memory", label: "Memory", icon: Brain, phase: "Phase 4" },
-  { id: "plans", label: "Plans", icon: ClipboardList, phase: "Phase 4" },
-  { id: "settings", label: "Settings", icon: Settings, phase: "Phase 1" },
+const def = (id: SectionId, label: string, icon: LucideIcon): SectionDef => ({ id, label, icon })
+
+/** Sidebar grouping (UX redesign): the 13 destinations grouped by the
+ *  job they serve, instead of one flat list duplicated across a rail,
+ *  a sidebar and the palette. Settings is pinned separately (shell
+ *  footer), not a group member. */
+export const SECTION_GROUPS: SectionGroup[] = [
+  {
+    title: "Work",
+    sections: [
+      def("agents", "Agents", Bot),
+      def("workspace", "Workspace", FolderTree),
+      def("review", "Review", GitCompareArrows),
+      def("terminal", "Terminal", SquareTerminal),
+    ],
+  },
+  {
+    title: "Automate",
+    sections: [
+      def("runs", "Runs", History),
+      def("scheduled", "Scheduled", CalendarClock),
+    ],
+  },
+  {
+    title: "Agent",
+    sections: [
+      def("skills", "Extensions", Sparkles),
+      def("memory", "Memory", Brain),
+      def("plans", "Plans", ClipboardList),
+      def("runtime", "Runtime", Cpu),
+    ],
+  },
+  {
+    title: "Connect",
+    sections: [
+      def("browser-agent", "Browser", Globe),
+      def("telegram", "Telegram", Send),
+    ],
+  },
 ]
+
+export const SETTINGS_SECTION: SectionDef = def("settings", "Settings", Settings)
+
+/** Flat list (palette, lookups) — every destination, Settings included. */
+export const SECTIONS: SectionDef[] = [...SECTION_GROUPS.flatMap((g) => g.sections), SETTINGS_SECTION]

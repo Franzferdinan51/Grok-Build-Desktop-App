@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react"
 import { HStack } from "@astryxdesign/core/HStack"
 import { Text } from "@astryxdesign/core/Text"
+import { StatusDot } from "@astryxdesign/core/StatusDot"
+import { Spinner } from "@astryxdesign/core/Spinner"
 import { useShell } from "./store"
 import { pickActiveProject } from "./project-select"
+import { shortVersion } from "./status-format"
 
 type Snapshot = {
   backend?: Awaited<ReturnType<typeof window.api.backend.status>>
@@ -11,14 +14,19 @@ type Snapshot = {
   project?: { branch?: string; name: string } | null
 }
 
-function dot(ok: boolean | undefined) {
-  return ok === undefined ? "…" : ok ? "●" : "○"
+function dotVariant(ok: boolean | undefined) {
+  return ok === undefined ? "neutral" : ok ? "success" : "error"
 }
 
 /** Push-style status hub (renderer side): one poller feeds the whole shell;
-    30 s cadence, paused while hidden — same discipline as the Solid shell. */
+ *  30 s cadence, paused while hidden — same discipline as the Solid shell.
+ *  UX redesign: the bar is glanceable — a dot + a short label per service,
+ *  no commit hashes (full versions live in Settings → Health), and a live
+ *  run indicator that jumps back to Agents when a run is active. */
 export function StatusBar() {
   const [snap, setSnap] = useState<Snapshot>({})
+  const activeRunLabel = useShell((s) => s.activeRunLabel)
+  const setSection = useShell((s) => s.setSection)
 
   useEffect(() => {
     let busy = false
@@ -54,10 +62,29 @@ export function StatusBar() {
   return (
     <footer className="status-bar">
       <HStack gap={4} align="center">
-        <Text type="supporting">{dot(backend?.available)} grok-local {backend?.version ?? ""}</Text>
-        <Text type="supporting">{dot(systemone?.shimHealthy)} SystemOne · {systemone?.modelSelection ?? "—"} / thinking {systemone?.thinking ?? "—"}</Text>
-        <Text type="supporting">{dot(studio?.lmStudio?.reachable)} LM Studio {studio?.lmStudio ? `${studio.lmStudio.loaded}/${studio.lmStudio.total} loaded` : ""}</Text>
-        {project ? <Text type="supporting">{project.name}{project.branch ? ` · ${project.branch}` : ""}</Text> : null}
+        <HStack gap={2} align="center">
+          <StatusDot variant={dotVariant(backend?.available)} label="grok-local status" />
+          <Text type="supporting">grok-local {shortVersion(backend?.version)}</Text>
+        </HStack>
+        <HStack gap={2} align="center">
+          <StatusDot variant={dotVariant(systemone?.shimHealthy)} label="SystemOne status" />
+          <Text type="supporting">SystemOne · {systemone?.modelSelection ?? "—"} / thinking {systemone?.thinking ?? "—"}</Text>
+        </HStack>
+        <HStack gap={2} align="center">
+          <StatusDot variant={dotVariant(studio?.lmStudio?.reachable)} label="LM Studio status" />
+          <Text type="supporting">LM Studio {studio?.lmStudio ? `${studio.lmStudio.loaded}/${studio.lmStudio.total} loaded` : ""}</Text>
+        </HStack>
+        <div style={{ marginLeft: "auto" }}>
+          <HStack gap={4} align="center">
+            {activeRunLabel ? (
+              <button className="status-run" onClick={() => setSection("agents")} title="Jump to the running session">
+                <Spinner size="sm" />
+                <Text type="supporting">Running — {activeRunLabel}</Text>
+              </button>
+            ) : null}
+            {project ? <Text type="supporting">{project.name}{project.branch ? ` · ${project.branch}` : ""}</Text> : null}
+          </HStack>
+        </div>
       </HStack>
     </footer>
   )
