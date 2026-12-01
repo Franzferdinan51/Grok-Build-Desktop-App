@@ -31,6 +31,7 @@ import { groupTranscript, groupClosedTitle, groupRunningTitle, formatTurnDuratio
 import { createLogCoalescer, type LogCoalescer } from "./stream-coalesce"
 import { contextPressure } from "./context-pressure"
 import { createDoubleEscapeDetector } from "./double-escape"
+import { isSessionUnread, markSessionRead, seedReadMarks, type ReadMarks } from "./session-read-state"
 import { activeWorkspaceProject } from "./project-select"
 import { applyMention, filterMentionFiles, findMentionQuery, type MentionQuery } from "./composer-mentions"
 
@@ -284,6 +285,9 @@ export function AgentsWindow() {
   const [sessionId, setSessionId] = useState<string>("")
   const [usage, setUsage] = useState<string>("")
   const [sessionQuery, setSessionQuery] = useState("")
+  const [readMarks, setReadMarks] = useState<ReadMarks>({})
+  const marksReadyRef = useRef(false)
+  const marksSeededRef = useRef(false)
   const [inspectorOpen, setInspectorOpen] = useState(true)
   const workDetails = useShell((s) => s.workDetails)
   const setWorkDetails = useShell((s) => s.setWorkDetails)
@@ -337,6 +341,39 @@ export function AgentsWindow() {
   const refreshSummaries = useCallback(async () => {
     try { setSummaries(await window.api.conversations.summaries()) } catch { /* best effort */ }
   }, [])
+
+  // Reading reminders (P10): per-session acknowledged watermarks,
+  // persisted in the UI store; first run seeds everything read.
+  useEffect(() => {
+    window.api.store.get<ReadMarks>("ui.readMarks").then((m) => {
+      if (m && typeof m === "object") setReadMarks(m)
+      marksReadyRef.current = true
+    }).catch(() => { marksReadyRef.current = true })
+  }, [])
+  const acknowledge = useCallback((id: string, updatedAt: number) => {
+    setReadMarks((prev) => {
+      const next = markSessionRead(prev, id, updatedAt)
+      if (next !== prev) void window.api.store.set("ui.readMarks", next).catch(() => {})
+      return next
+    })
+  }, [])
+  useEffect(() => {
+    if (!marksReadyRef.current || summaries.length === 0) return
+    if (!marksSeededRef.current) {
+      marksSeededRef.current = true
+      setReadMarks((prev) => {
+        if (Object.keys(prev).length > 0) return prev
+        const seeded = seedReadMarks(summaries)
+        void window.api.store.set("ui.readMarks", seeded).catch(() => {})
+        return seeded
+      })
+      return
+    }
+    if (thread) {
+      const s = summaries.find((x) => x.id === thread.id)
+      if (s) acknowledge(s.id, s.updatedAt)
+    }
+  }, [summaries, thread, acknowledge])
 
   useEffect(() => {
     void refreshSummaries()
@@ -534,6 +571,7 @@ export function AgentsWindow() {
       sessionRef.current = t.sessionId || ""
       if (t.workspace) setWorkspace(t.workspace)
       setLiveBoth(t.messages.map((m) => ({ role: m.role, id: m.id, createdAt: m.createdAt, logs: m.logs.map((l) => ({ kind: l.kind, content: l.content })) })))
+      acknowledge(t.id, t.updatedAt)
     }
   }
 
@@ -598,9 +636,13 @@ export function AgentsWindow() {
               </Text>
             ) : filteredSummaries.map((x) => {
               const isLive = running && thread?.id === x.id
+              const unread = isSessionUnread(x, readMarks, thread?.id ?? null)
               return (
                 <button key={x.id} className={`side-item${thread?.id === x.id ? " side-item-active" : ""}`} onClick={() => void openThread(x.id)}>
-                  <span className="session-title">{cleanSessionTitle(x.title)}</span>
+                  <span className="session-title-row">
+                    {unread ? <span className="unread-dot" aria-label="Unread updates" /> : null}
+                    <span className={`session-title${unread ? " session-title-unread" : ""}`}>{cleanSessionTitle(x.title)}</span>
+                  </span>
                   <span className="session-meta">
                     {isLive ? (
                       <>
