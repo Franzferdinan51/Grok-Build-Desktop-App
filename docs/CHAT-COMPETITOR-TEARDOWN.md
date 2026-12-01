@@ -153,7 +153,7 @@ rather than surface details.
 
 | Candidate | Verdict |
 |---|---|
-| StatusBar probes | **Real.** Renderer polls CLI/SystemOne/LM Studio status every **30 s forever**, no visibility backoff — wakes main + three local HTTP probes twice a minute even with the window hidden all day. |
+| StatusBar probes | **Mostly handled already** (corrected during implementation — see the correction note below): the poll *body* no-ops while the window is hidden and refreshes on re-show; only the bare 30 s timer tick still fired while hidden. R2 backs that tick off to 180 s. |
 | node-pty bundle weight | **Real (disk/page-cache).** 58 MB of foreign-platform prebuilds per install, above. |
 | Inactive panels mounted | **Not a hog.** `AppShell` mounts one lazy `Panel` at a time (Suspense split since PR #15). |
 | Transcript DOM | **Bounded.** The transcript is virtualized (overscan 4); full history lives in state but DOM does not grow with it. Streaming is frame-coalesced (DSH-3). |
@@ -183,3 +183,15 @@ rather than surface details.
 No diet change touches the chat rebuild's responsiveness: the
 transcript stays virtualized + frame-coalesced, and polling backoff
 applies only while the window is hidden.
+
+### Correction (same night, found during implementation)
+
+The StatusBar row above originally claimed the status probes run
+while the window is hidden. They do not — `StatusBar.tsx` already
+early-returns on `document.hidden` and refreshes when the window
+reappears. What ran while hidden was only the 30 s timer tick
+itself. R2 (PR 3 of the series) narrows to the true remainder: the
+timer backs off to 180 s while hidden via `poll-policy.ts`, and the
+target is restated as a wakeup-rate target. The rest of the
+inventory was re-verified in source before this correction was
+written.
