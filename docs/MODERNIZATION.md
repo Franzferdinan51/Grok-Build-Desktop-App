@@ -491,3 +491,23 @@ Launched the Phase-6-tip React build and drove it: Agents (empty state now centr
   unit tests cover round-trip byte preservation, insertion, missing
   section, invalid-value rejection and idempotence; a live round-trip
   (auto → high → auto) restored the real config byte-identically.
+
+- Phase 9/10 parity item 8 — per-hunk accept/reject in the React Review
+  panel (2026-11-30): SHIPPED for tracked files with a working-tree
+  diff. Pure `shared/hunk-patch.ts` splits a diff into file header +
+  whole hunks and builds a standalone patch from selected hunk indexes
+  (hunks copied verbatim, so @@ counts stay as git computed them; no
+  hunk splitting). New `workspace:git-hunk-action` IPC: main rebuilds
+  the patch from a FRESH `git diff` (renderer names file + hunk index +
+  action only), then feeds it via stdin to argv-spawned `git apply
+  --cached` (Stage hunk) or `git apply --reverse` (Discard hunk,
+  confirm-guarded in the panel). One hunk per call; the panel refreshes
+  between calls. Deliberately NOT shipped: unstage-hunk (the panel diff
+  describes unstaged changes only), per-line selection, and any hunk
+  path for untracked files (file-level only, stated in the UI). Tests:
+  unit tests for patch construction (single-hunk extraction, header
+  preservation, "\ No newline" markers, bad-index rejection) plus a
+  real-temp-repo integration test (stage hunk 1 of 2 → index holds
+  region 1 only, working diff keeps region 2; discard the rest → disk
+  = HEAD + region 1). test:unit 314/314, typecheck + typecheck:react
+  OK. GUI verification on a scratch repo is the coordinator's pass.
