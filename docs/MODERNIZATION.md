@@ -1121,3 +1121,53 @@ live. Light theme was not re-shot: the session was cut short when
 input started being held for the user's own typing; the DSH CSS
 uses theme variables exclusively (no hard-coded colors), and the
 underlying redesign was verified in light in the UX pass.
+
+## Chat overhaul (2026-12-01, PRs #63–#66)
+
+Duckets' verdict on the post-redesign chat ("the ui for the chat is
+terrible the chat box is bad the whole ui/ux is bad"), plus "look at
+how other apps do it" and "also it needs to use significantly less
+ram and system resources". The full competitor teardown and audit
+(defects D1–D12, patterns C1–C14, resource baseline + targets) is
+`docs/CHAT-COMPETITOR-TEARDOWN.md`.
+
+The anatomy now: ChatGPT's skeleton (centered 800 px measure, user
+turns as right-aligned bubbles, assistant turns bare, capsule
+composer, no header bar) + Claude's composer discipline (one card,
+controls inside it, attachments previewed inside it, model visible
+by default) + the DSH reading model from the previous pass. Cursor
+and Zed contributed the framing — chat as the primary workspace,
+chrome that recedes.
+
+- #63: teardown doc + `chat-layout.ts` helpers/tests; transcript
+  turns rebuilt (role headings deleted, user bubbles sized to
+  content, ~30 px turn rhythm, 15 px/1.65 body type,
+  stick-to-bottom streaming with an 80 px threshold, Working tail
+  in the flow).
+- #64: composer card — centered 800 px column, auto-growing input
+  (42 → 208 px cap), model picker inside the card capped at
+  240 px, single primary-action slot (Send disabled when empty;
+  Queue secondary + Stop while running).
+- #65: chrome diet — inspector closed by default and persisted
+  (`ui.inspectorOpen`), slim transparent toolbar, quiet sessions
+  header; StatusBar poll backoff 30 s → 180 s while hidden
+  (`poll-policy.ts`). Carries a correction: the poll body already
+  no-oped while hidden — the audit's original wording overstated
+  it, and both the doc and PR #63's description were corrected.
+- #66: bundle diet R1 — node-pty prebuild pruning on both
+  packaging routes, proven against the installed payload:
+  node-pty 63 MB → 5 MB; installed bundle 372 MB → ~314 MB
+  projected (target was ≤ 320 MB).
+
+Tests: unit 428 → 441, scripts 3 → 7, `typecheck:react` clean on
+every PR; CI green (macOS + Windows) before every merge.
+
+**Verification pending at ship time.** Tess Prime Splash was
+PROCESSINGPROMPT for Duckets' own grok-local session and the
+machine was at ~92% CPU, so no install, relaunch, or GUI session
+was run. The pending session measures the *current* installed
+build's process tree first (`top -o mem` footprints; targets: idle
+tree ≤ 500 MB, hidden-window CPU ≤ 1% over 60 s), then installs
+main and re-measures with the same method, with before/after chat
+screenshots (dark + light; empty state, long stored conversation,
+composer idle/typing/queued) vision-inspected.
